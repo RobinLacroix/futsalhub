@@ -26,6 +26,7 @@ import { abbrevName, fmtTime, type PlayerStats } from './playerStats';
 import { useMatchAnalytics } from './useMatchAnalytics';
 import { buildPlayerStats, totalShots } from './aggregate';
 import { useIsTablet } from '../../hooks/useIsTablet';
+import { buildLineupSegments } from '@/lib/matchRotations';
 import type { MatchEvent, Player } from '@/types';
 
 type IconType = typeof Flame;
@@ -142,27 +143,6 @@ interface ComboStats {
 
 const MIN_COMBO_SEC = 300;
 
-function buildLineupSegments(events: MatchEvent[], half: number): { players: string[]; duration: number }[] {
-  const halfEvs = events
-    .filter(e => e.half === half && Array.isArray(e.players_on_field) && (e.players_on_field as string[]).length > 0)
-    .sort((a, b) => a.match_time_seconds - b.match_time_seconds);
-  if (halfEvs.length < 2) return [];
-  const segs: { players: string[]; duration: number }[] = [];
-  let winStart = 0;
-  let winPlayers = halfEvs[0].players_on_field as string[];
-  let winKey = [...winPlayers].sort().join('|');
-  for (let i = 1; i < halfEvs.length; i++) {
-    const nextPl = halfEvs[i].players_on_field as string[];
-    const nextKey = [...nextPl].sort().join('|');
-    if (nextKey !== winKey) {
-      const dur = halfEvs[i].match_time_seconds - winStart;
-      if (dur > 0) segs.push({ players: winPlayers, duration: dur });
-      winPlayers = nextPl; winKey = nextKey; winStart = halfEvs[i].match_time_seconds;
-    }
-  }
-  return segs;
-}
-
 function computeAllComboStats(
   eventsByMatch: Record<string, MatchEvent[]>,
   filteredMatchIds: Set<string>,
@@ -187,7 +167,7 @@ function computeAllComboStats(
         const outfield = seg.players.filter(isOutfield);
         for (const k of [2, 3, 4] as const)
           for (const combo of getCombinations(outfield, k))
-            ensure([...combo].sort()).sharedTimeSec += seg.duration;
+            ensure([...combo].sort()).sharedTimeSec += seg.end - seg.start;
       }
     }
     events.forEach(ev => {

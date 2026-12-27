@@ -50,6 +50,14 @@ export default function TrackerLayout() {
           headerBackTitle: 'Retour',
         }}
       />
+      <Stack.Screen
+        name="match-events/[matchId]"
+        options={{
+          title: 'Corriger les actions',
+          headerShown: true,
+          headerBackTitle: 'Rapport',
+        }}
+      />
     </Stack>
   );
 }

@@ -5,6 +5,7 @@
  * Nettoyé après saveAndExit.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { Penalty } from '../../components/recorder/expulsion';
 
 const KEY_PREFIX = '@futsalhub_recorder_state_v1_';
 
@@ -17,6 +18,8 @@ export interface PersistedRecorderState {
   foulsUs: number;
   foulsOpponent: number;
   playersOnField: string[];
+  /** Absent des instantanés écrits avant l'ajout des expulsions. */
+  penalties?: Penalty[];
   playerStates: Record<string, {
     id: string;
     totalTime: number;

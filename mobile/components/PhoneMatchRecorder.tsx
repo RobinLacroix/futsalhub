@@ -25,7 +25,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { View, ScrollView, Pressable, Alert, SafeAreaView } from 'react-native';
+import { View, ScrollView, Pressable, Alert, SafeAreaView, useWindowDimensions } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter, useNavigation, useIsFocused } from 'expo-router';
 import { useTheme, makeStyles } from '../contexts/ThemeContext';
@@ -51,15 +51,21 @@ import {
   PlayerPicker,
   ActionPad,
   SubstitutionSheet,
-  GoalTypeSheet,
+  ShotSheet,
+  ShotMap,
+  useShotFlow,
+  useAdvancedMode,
+  ModeSwitch,
+  ExpulsionBanner,
   ScoreSheet,
   ScrollableStatsTable,
   PLAYER_ACTIONS,
+  OPPONENT_ACTIONS,
   type RecorderAction,
 } from './recorder';
-import type { GoalType } from '../lib/services/matchEvents';
 import type { MatchEventType, Player } from '../types';
 import { MomentumChart } from './charts/MomentumChart';
+import { isShot } from '../lib/shotLocation';
 import { currentAbsoluteMinute, lastEventAbsoluteMinute } from '../lib/matchMomentum';
 
 type Tab = 'terrain' | 'saisie' | 'bilan';
@@ -85,21 +91,18 @@ export default function PhoneMatchRecorder({
   const { theme } = useTheme();
   const c = theme.colors;
   const router = useRouter();
+  const { width: windowWidth } = useWindowDimensions();
   const navigation = useNavigation();
   const { setIsRecordingActive, suppressExitGuard, setSuppressExitGuard } =
     useMatchRecorderExitGuard();
 
   const r = useMatchRecorder({ initialMatchId, onMatchFinished });
+  const [advanced, toggleAdvanced] = useAdvancedMode();
 
   const [tab, setTab] = useState<Tab>('terrain');
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
   const [substituting, setSubstituting] = useState<Player | null>(null);
   const [scoreSheet, setScoreSheet] = useState(false);
-  const [goalSheet, setGoalSheet] = useState<{
-    eventType: 'goal' | 'opponent_goal';
-    playerId?: string | null;
-    statKey?: string;
-  } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -146,6 +149,43 @@ export default function PhoneMatchRecorder({
     [navigation, r.step, r.match, suppressExitGuard, setSuppressExitGuard]
   );
 
+  // ── Expulsion ─────────────────────────────────────────────────────────────
+
+  const [completingFor, setCompletingFor] = useState<Player | null>(null);
+
+  // Le carton rouge sort le joueur pour tout le match : seule action qui
+  // demande confirmation, une touche à côté coûterait un joueur.
+  const confirmRedCard = useCallback(
+    (playerId: string) => {
+      const p = r.convoquedPlayers.find((x) => x.id === playerId);
+      Alert.alert(
+        `Carton rouge pour ${p ? `${p.first_name} ${p.last_name}` : 'ce joueur'} ?`,
+        "Il est exclu pour le reste du match. L'équipe joue à un de moins pendant 2 min de chrono, ou jusqu'au prochain but encaissé.",
+        [
+          { text: 'Annuler', style: 'cancel' },
+          {
+            text: 'Exclure',
+            style: 'destructive',
+            onPress: () => {
+              r.recordEvent('red_card', playerId);
+              setSelectedPlayerId(null);
+            },
+          },
+        ]
+      );
+    },
+    [r]
+  );
+
+  const confirmCancelRed = useCallback(
+    (p: Player) =>
+      Alert.alert(`Annuler le carton rouge de ${p.last_name} ?`, 'Il revient sur le terrain.', [
+        { text: 'Non', style: 'cancel' },
+        { text: 'Annuler le carton', onPress: () => r.undoEvent('red_card', '', p.id) },
+      ]),
+    [r]
+  );
+
   // ── Saisie d'une action ───────────────────────────────────────────────────
 
   const selectedPlayer = useMemo(
@@ -153,16 +193,35 @@ export default function PhoneMatchRecorder({
     [r.fieldPlayers, selectedPlayerId]
   );
 
+  const shot = useShotFlow(
+    r,
+    advanced,
+    useCallback(
+      (eventType: MatchEventType, playerId: string | null) => {
+        const label = [...PLAYER_ACTIONS, ...OPPONENT_ACTIONS].find(
+          (a) => a.eventType === eventType
+        )?.label;
+        const name = r.convoquedPlayers.find((p) => p.id === playerId)?.last_name;
+        showToast(`${label}${name ? ` · ${name}` : ''}`);
+      },
+      [r.convoquedPlayers, showToast]
+    )
+  );
+
   const handleAction = useCallback(
     (a: RecorderAction) => {
-      if (a.eventType === 'goal') {
-        setGoalSheet({ eventType: 'goal', playerId: selectedPlayerId, statKey: a.statKey });
+      if (isShot(a.eventType)) {
+        shot.start(a.eventType, selectedPlayerId, a.statKey);
+        return;
+      }
+      if (a.eventType === 'red_card') {
+        if (selectedPlayerId) confirmRedCard(selectedPlayerId);
         return;
       }
       r.recordEvent(a.eventType, selectedPlayerId, a.statKey || undefined);
       showToast(`${a.label}${selectedPlayer ? ` · ${selectedPlayer.last_name}` : ''}`);
     },
-    [r, selectedPlayerId, selectedPlayer, showToast]
+    [r, shot, confirmRedCard, selectedPlayerId, selectedPlayer, showToast]
   );
 
   const handleUndo = useCallback(
@@ -173,40 +232,28 @@ export default function PhoneMatchRecorder({
     [r, selectedPlayerId, showToast]
   );
 
-  const handleGoalType = useCallback(
-    (type: GoalType) => {
-      if (!goalSheet) return;
-      r.recordEvent(goalSheet.eventType, goalSheet.playerId ?? null, goalSheet.statKey, type);
-      setGoalSheet(null);
-      showToast(goalSheet.eventType === 'goal' ? 'But enregistré' : 'But encaissé enregistré');
-    },
-    [goalSheet, r, showToast]
-  );
-
   const handleOpponentAction = useCallback(
-    (eventType: MatchEventType) => {
-      if (eventType === 'opponent_goal') {
-        setGoalSheet({ eventType: 'opponent_goal' });
-        return;
-      }
-      r.recordEvent(eventType);
-      showToast('Action adverse enregistrée');
-    },
-    [r, showToast]
+    (eventType: MatchEventType) => shot.start(eventType, null),
+    [shot]
   );
 
   // ── Commandes vocales ─────────────────────────────────────────────────────
 
   const { isListening, startListening, stopListening, isAvailable: voiceAvailable } = useVoiceCommand({
-    players: r.convoquedPlayers,
+    // Un exclu ne peut plus ni agir ni rentrer : la dictée ne le propose pas.
+    players: r.convoquedPlayers.filter((p) => !r.expelledPlayers.includes(p)),
     playersOnField: r.playersOnField,
     onEvent: (eventType, player, statKey) => {
-      if (eventType === 'goal' || eventType === 'opponent_goal') {
-        setGoalSheet({ eventType, playerId: player?.id ?? null, statKey });
-        showToast(`${player ? `${player.first_name} · ` : ''}But — choisissez la phase`);
+      if (eventType === 'red_card' && player) {
+        confirmRedCard(player.id);
         return;
       }
-      r.recordEvent(eventType, player?.id ?? null, statKey || undefined);
+      if (isShot(eventType)) {
+        shot.start(eventType, player?.id ?? null, statKey || undefined);
+        if (advanced || eventType === 'goal' || eventType === 'opponent_goal') return;
+      } else {
+        r.recordEvent(eventType, player?.id ?? null, statKey || undefined);
+      }
       const label = PLAYER_ACTIONS.find((a) => a.eventType === eventType)?.label ?? eventType;
       showToast(`${player ? `${player.first_name} ${player.last_name}` : 'Adversaire'} · ${label}`);
     },
@@ -318,6 +365,8 @@ export default function PhoneMatchRecorder({
             {r.match.title || r.match.opponent_team || 'Match'}
           </Text>
 
+          <ModeSwitch advanced={advanced} onToggle={toggleAdvanced} onBrand />
+
           <Pressable
             onPress={confirmEndMatch}
             disabled={r.saving}
@@ -358,6 +407,12 @@ export default function PhoneMatchRecorder({
           visible={r.clockForgotten}
           neverStarted={r.clockNeverStarted}
           onStart={r.startClock}
+        />
+        <ExpulsionBanner
+          penalties={r.activePenalties}
+          players={r.convoquedPlayers}
+          onComplete={setCompletingFor}
+          onCancelCard={confirmCancelRed}
         />
 
         {/* Fautes et actions adverses partagent la place que les seules fautes
@@ -430,6 +485,12 @@ export default function PhoneMatchRecorder({
                 />
               ))}
             </View>
+
+            {r.expelledPlayers.length > 0 && (
+              <Text variant="caption" weight="700" color={c.negative.default}>
+                Exclu : {r.expelledPlayers.map((p) => p.last_name).join(', ')}
+              </Text>
+            )}
 
             <Text variant="caption" tone="secondary" style={s.blockLabel}>
               Temps morts — un par équipe et par mi-temps
@@ -562,6 +623,14 @@ export default function PhoneMatchRecorder({
               </Card>
             </View>
 
+            <ShotMap
+              events={r.momentumEvents}
+              ourTotal={r.teamStats.total}
+              opponentTotal={r.opponentShotsTotal}
+              width={windowWidth - 24}
+              filterable
+            />
+
             <Text variant="caption" tone="secondary" weight="700" style={s.blockLabel}>
               Joueurs convoqués
             </Text>
@@ -584,16 +653,24 @@ export default function PhoneMatchRecorder({
         onClose={() => setSubstituting(null)}
       />
 
-      <GoalTypeSheet
-        visible={!!goalSheet}
-        conceded={goalSheet?.eventType === 'opponent_goal'}
-        scorerName={
-          goalSheet?.playerId
-            ? r.convoquedPlayers.find((p) => p.id === goalSheet.playerId)?.last_name
-            : null
-        }
-        onSelect={handleGoalType}
-        onClose={() => setGoalSheet(null)}
+      <ShotSheet
+        pending={shot.pending}
+        players={r.convoquedPlayers}
+        onType={shot.chooseType}
+        onPlace={shot.place}
+        onClose={shot.dismiss}
+      />
+
+      <SubstitutionSheet
+        outgoing={completingFor}
+        title="Qui entre ?"
+        bench={r.benchPlayers}
+        playerStates={r.playerStates}
+        onSubstitute={(outId, inId) => {
+          r.completeTeam(outId, inId);
+          setCompletingFor(null);
+        }}
+        onClose={() => setCompletingFor(null)}
       />
 
       <ScoreSheet

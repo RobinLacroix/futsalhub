@@ -54,6 +54,9 @@ export async function getEventsByMatchId(matchId: string): Promise<MatchEvent[]>
         .from('match_events')
         .select('*')
         .eq('match_id', matchId)
+        // Chaque mi-temps repart de zéro : sans ce premier tri, le « dernier »
+        // événement d'un match en 2e période pouvait venir de la 1re.
+        .order('half', { ascending: true })
         .order('match_time_seconds', { ascending: true });
       if (error) throw error;
       list = (data ?? []) as MatchEvent[];
@@ -78,6 +81,8 @@ export interface CreateMatchEventInput {
   player_id?: string | null;
   players_on_field: string[];
   goal_type?: GoalType | null;
+  location_x?: number | null;
+  location_y?: number | null;
   /**
    * Laisse la RPC écrire le tir cadré apparié au but, dans la même transaction.
    *
@@ -125,7 +130,8 @@ export async function deleteLastMatchEventByType(
   }
 }
 
-async function insertMatchEventRemote(input: CreateMatchEventInput): Promise<MatchEvent> {
+/** Écriture directe, sans file hors ligne. Réservée à la correction après match. */
+export async function insertMatchEventRemote(input: CreateMatchEventInput): Promise<MatchEvent> {
   const playersOnField = sanitizePlayersOnField(input.players_on_field ?? []);
   const matchTimeSeconds = Math.max(0, Math.floor(Number(input.match_time_seconds)));
   const half: 1 | 2 = input.half === 2 ? 2 : 1;
@@ -141,8 +147,8 @@ async function insertMatchEventRemote(input: CreateMatchEventInput): Promise<Mat
     p_half: half,
     p_player_id: input.player_id ?? null,
     p_players_on_field: playersOnField,
-    p_location_x: null,
-    p_location_y: null,
+    p_location_x: input.location_x ?? null,
+    p_location_y: input.location_y ?? null,
     p_goal_type: goalType,
     // L'appariement but → tir cadré est une règle de la base depuis
     // `20260812110000_insert_match_event_pair.sql`. Le défaut de la RPC est

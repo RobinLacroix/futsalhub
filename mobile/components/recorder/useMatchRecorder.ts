@@ -59,6 +59,7 @@ import {
   saveRecorderState,
   loadRecorderState,
   clearRecorderState,
+  type PersistedRecorderState,
 } from '../../lib/offline/matchRecorderState';
 import { parseMatchPlayers } from '../../utils/matchUtils';
 import { computePlayingTime } from '../analytics/aggregate';
@@ -82,6 +83,15 @@ import {
   type PlayerState,
   type StatRow,
 } from './recorderModel';
+import {
+  carryPenalties,
+  liftOldest,
+  penaltyRemaining,
+  restoreLastLifted,
+  resumeAfterRedCard,
+  type Penalty,
+} from './expulsion';
+import type { LocatedEvent, ShotLocation } from '../../lib/shotLocation';
 
 const labelOf = (e: MatchEventType) =>
   PLAYER_ACTIONS.find((a) => a.eventType === e)?.label ??
@@ -94,7 +104,7 @@ const labelOf = (e: MatchEventType) =>
  * le momentum (`momentumEvents`) reste aligné avec la base après une
  * annulation.
  */
-function removeLastByType(events: MomentumEvent[], eventType: string): MomentumEvent[] {
+function removeLastByType<T extends MomentumEvent>(events: T[], eventType: string): T[] {
   const idx = [...events].reverse().findIndex((e) => e.event_type === eventType);
   if (idx === -1) return events;
   const realIdx = events.length - 1 - idx;
@@ -120,6 +130,13 @@ export interface RecordedAction {
   playerId: string | null;
   label: string;
   at: number;
+}
+
+/** Chrono et joueurs présents à l'instant où l'action a eu lieu. */
+export interface EventMoment {
+  seconds: number;
+  half: 1 | 2;
+  field: string[];
 }
 
 /** Profondeur de la pile d'annulation. Au-delà, le coach passe par le bilan. */
@@ -195,6 +212,10 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
 
   const [playersOnField, setPlayersOnField] = useState<string[]>([]);
   const [playerStates, setPlayerStates] = useState<Record<string, PlayerState>>({});
+  const [penalties, setPenalties] = useState<Penalty[]>([]);
+  /** Match dont la base a fini de charger, puis dont l'état local est restauré. */
+  const [loadedMatchId, setLoadedMatchId] = useState<string | null>(null);
+  const [readyMatchId, setReadyMatchId] = useState<string | null>(null);
   const [plusMinusByPlayer, setPlusMinusByPlayer] = useState<Record<string, number>>({});
   const [goalsByType, setGoalsByType] = useState<GoalTypeTally>(EMPTY_TALLY);
   const [concededByType, setConcededByType] = useState<GoalTypeTally>(EMPTY_TALLY);
@@ -213,7 +234,7 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
   // du match — voir `lib/matchMomentum.ts`. Réamorcé depuis la base à chaque
   // chargement de match (cf. effet plus bas), complété en direct dans
   // `recordEvent`, corrigé en symétrie dans `undoEvent`.
-  const [momentumEvents, setMomentumEvents] = useState<MomentumEvent[]>([]);
+  const [momentumEvents, setMomentumEvents] = useState<(MomentumEvent & LocatedEvent)[]>([]);
 
   // ── Dérivées ──────────────────────────────────────────────────────────────
 
@@ -235,10 +256,29 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
     [playersOnField, convoquedPlayers]
   );
 
+  /** Un carton rouge exclut pour tout le match, remplaçant compris. */
+  const expelledPlayers = useMemo(
+    () => convoquedPlayers.filter((p) => (playerStates[p.id]?.redCards ?? 0) > 0),
+    [convoquedPlayers, playerStates]
+  );
+
   const benchPlayers = useMemo(() => {
-    const onField = new Set(playersOnField);
-    return convoquedPlayers.filter((p) => !onField.has(p.id));
-  }, [convoquedPlayers, playersOnField]);
+    const out = new Set([...playersOnField, ...expelledPlayers.map((p) => p.id)]);
+    return convoquedPlayers.filter((p) => !out.has(p.id));
+  }, [convoquedPlayers, playersOnField, expelledPlayers]);
+
+  const activePenalties = useMemo(
+    () => penalties.map((p) => ({ ...p, remaining: penaltyRemaining(p, half, seconds) })),
+    [penalties, half, seconds]
+  );
+
+  // Vibration quand l'équipe peut se compléter : le coach regarde le terrain.
+  const openPenalties = activePenalties.filter((p) => p.remaining === 0).length;
+  const prevOpenRef = useRef(0);
+  useEffect(() => {
+    if (openPenalties > prevOpenRef.current) haptics.tapMedium();
+    prevOpenRef.current = openPenalties;
+  }, [openPenalties]);
 
   const teamStats = useMemo(() => {
     let onTarget = 0;
@@ -386,7 +426,9 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
         // Les joueurs partis restent visibles s'ils étaient convoqués : on ne
         // réécrit pas l'histoire d'un match déjà joué.
         setPlayers(fullRoster.filter((p) => p.status !== 'left' || calledSet.has(p.id)));
-        setPlayersOnField(ids.slice(0, FIELD_SIZE));
+        const afterRed = resumeAfterRedCard(events, ids);
+        setPlayersOnField(afterRed?.field ?? ids.slice(0, FIELD_SIZE));
+        setPenalties(afterRed?.penalties ?? []);
         setScoreUs(m.score_team ?? 0);
         setScoreOpponent(m.score_opponent ?? 0);
         setFoulsUs(m.fouls_team ?? 0);
@@ -417,6 +459,8 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
             event_type: e.event_type,
             match_time_seconds: e.match_time_seconds,
             half: e.half,
+            location_x: e.location_x,
+            location_y: e.location_y,
           }))
         );
 
@@ -492,6 +536,8 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
         setConcededByType(conceded);
       } catch {
         if (!cancelled) setMatch(null);
+      } finally {
+        if (!cancelled) setLoadedMatchId(matchId);
       }
     })();
     return () => {
@@ -519,7 +565,6 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
         setScoreOpponent(saved.scoreOpponent);
         setFoulsUs(saved.foulsUs);
         setFoulsOpponent(saved.foulsOpponent);
-        setPlayersOnField(saved.playersOnField);
         setPlayerStates((prev) => {
           const merged = { ...prev };
           Object.entries(saved.playerStates).forEach(([id, st]) => {
@@ -535,6 +580,25 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
       })
       .catch(() => {});
   }, [step, matchId, applyHalfSecondsIfMoreAdvanced]);
+
+  // Composition et sanctions : restaurées APRÈS la base, sinon le chargement
+  // remettait les cinq premiers convoqués sur le terrain, joueur exclu compris.
+  useEffect(() => {
+    if (!loadedMatchId || loadedMatchId !== matchId) return;
+    let cancelled = false;
+    loadRecorderState(loadedMatchId)
+      .then((saved) => {
+        if (cancelled || !saved?.penalties) return;
+        setPlayersOnField(saved.playersOnField);
+        setPenalties(saved.penalties);
+      })
+      .finally(() => {
+        if (!cancelled) setReadyMatchId(loadedMatchId);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [loadedMatchId, matchId]);
 
   // ── Chrono par horodatage ─────────────────────────────────────────────────
 
@@ -649,6 +713,31 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
 
   const throttleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const latestStateRef = useRef<PersistedRecorderState | null>(null);
+  useEffect(() => {
+    latestStateRef.current = matchId
+      ? {
+          matchId,
+          half,
+          seconds,
+          scoreUs,
+          scoreOpponent,
+          foulsUs,
+          foulsOpponent,
+          playersOnField,
+          penalties,
+          playerStates,
+          savedAt: Date.now(),
+        }
+      : null;
+  });
+
+  // Changement ou expulsion : écrit tout de suite, sans attendre les 5 s.
+  useEffect(() => {
+    if (step !== 'record' || !readyMatchId || readyMatchId !== matchId) return;
+    if (latestStateRef.current) saveRecorderState(latestStateRef.current);
+  }, [step, matchId, readyMatchId, playersOnField, penalties]);
+
   useEffect(() => {
     if (!matchId || step !== 'record') return;
     if (throttleRef.current) clearTimeout(throttleRef.current);
@@ -662,6 +751,7 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
         foulsUs,
         foulsOpponent,
         playersOnField,
+        penalties,
         playerStates,
         savedAt: Date.now(),
       });
@@ -679,6 +769,7 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
     foulsUs,
     foulsOpponent,
     playersOnField,
+    penalties,
     playerStates,
   ]);
 
@@ -733,12 +824,19 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
     []
   );
 
+  const currentMoment = useCallback(
+    (): EventMoment => ({ seconds, half, field: playersOnField }),
+    [seconds, half, playersOnField]
+  );
+
   const recordEvent = useCallback(
     async (
       eventType: MatchEventType,
       playerId?: string | null,
       statKey?: string,
-      goalType?: GoalType | null
+      goalType?: GoalType | null,
+      /** Mode avancé : position du tir, et instant figé avant de la demander. */
+      extra?: { location?: ShotLocation | null; moment?: EventMoment }
     ) => {
       if (!matchId) return;
       // Retour haptique avant tout aller-retour réseau : le coach regarde le
@@ -746,13 +844,18 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
       if (eventType === 'goal' || eventType === 'opponent_goal') haptics.tapMedium();
       else haptics.tapLight();
 
+      const pid = playerId ?? null;
+      const at = extra?.moment ?? { seconds, half, field: playersOnField };
+      const expelsFieldPlayer = eventType === 'red_card' && !!pid && at.field.includes(pid);
+      const location = extra?.location ?? null;
       const base = {
         match_id: matchId,
-        match_time_seconds: seconds,
-        half,
-        players_on_field: playersOnField,
+        match_time_seconds: at.seconds,
+        half: at.half,
+        // Sur une expulsion, la composition enregistrée est celle d'APRÈS :
+        // c'est elle qui vaut jusqu'à l'événement suivant pour les temps de jeu.
+        players_on_field: expelsFieldPlayer ? at.field.filter((id) => id !== pid) : at.field,
       };
-      const pid = playerId ?? null;
 
       try {
         // Le tir cadré apparié au but est écrit par la RPC, dans la même
@@ -777,17 +880,19 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
           player_id: pid,
           goal_type:
             eventType === 'goal' || eventType === 'opponent_goal' ? goalType ?? null : undefined,
+          location_x: location?.x ?? null,
+          location_y: location?.y ?? null,
           write_pair: PAIRED_EVENT[eventType] !== undefined,
         });
 
-        applyCollective(eventType, playersOnField, 1);
+        applyCollective(eventType, at.field, 1);
 
         if (eventType === 'goal') {
           setScoreUs((n) => n + 1);
           if (goalType) setGoalsByType((prev) => ({ ...prev, [goalType]: (prev[goalType] ?? 0) + 1 }));
           setPlusMinusByPlayer((prev) => {
             const next = { ...prev };
-            playersOnField.forEach((p) => {
+            at.field.forEach((p) => {
               next[p] = (next[p] ?? 0) + 1;
             });
             return next;
@@ -796,11 +901,12 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
 
         if (eventType === 'opponent_goal') {
           setScoreOpponent((n) => n + 1);
+          setPenalties((prev) => liftOldest(prev, at.half, at.seconds));
           if (goalType)
             setConcededByType((prev) => ({ ...prev, [goalType]: (prev[goalType] ?? 0) + 1 }));
           setPlusMinusByPlayer((prev) => {
             const next = { ...prev };
-            playersOnField.forEach((p) => {
+            at.field.forEach((p) => {
               next[p] = (next[p] ?? 0) - 1;
             });
             return next;
@@ -837,6 +943,17 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
             };
           });
         }
+
+        if (pid && expelsFieldPlayer) {
+          setPlayersOnField((prev) => prev.filter((id) => id !== pid));
+          setPenalties((prev) => [
+            ...prev,
+            { playerId: pid, half: at.half, startedAt: at.seconds, served: 0, endedByGoal: false },
+          ]);
+          setPlayerStates((prev) =>
+            prev[pid] ? { ...prev, [pid]: { ...prev[pid], currentSequenceTime: 0 } } : prev
+          );
+        }
         setHistory((h) =>
           [
             {
@@ -851,7 +968,13 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
         );
         setMomentumEvents((prev) => [
           ...prev,
-          { event_type: eventType, match_time_seconds: seconds, half },
+          {
+            event_type: eventType,
+            match_time_seconds: at.seconds,
+            half: at.half,
+            location_x: location?.x ?? null,
+            location_y: location?.y ?? null,
+          },
         ]);
       } catch (e) {
         Alert.alert('Erreur', e instanceof Error ? e.message : "Impossible d'enregistrer l'action");
@@ -866,6 +989,25 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
     async (eventType: MatchEventType, statKey: string, playerId: string | null) => {
       if (!matchId) return;
       haptics.tapLight();
+
+      // Sortie de la pile d'annulation, sinon « Annuler » la retirerait une
+      // seconde fois.
+      setHistory((h) => {
+        const i = h.findIndex((a) => a.eventType === eventType && a.playerId === playerId);
+        return i === -1 ? h : [...h.slice(0, i), ...h.slice(i + 1)];
+      });
+
+      // Carton rouge annulé avant que l'équipe se complète : le joueur revient.
+      // Après, sa place est prise, il retourne simplement sur le banc.
+      if (eventType === 'red_card' && penalties.some((p) => p.playerId === playerId)) {
+        setPenalties((prev) => prev.filter((p) => p.playerId !== playerId));
+        setPlayersOnField((prev) =>
+          playerId && !prev.includes(playerId) && prev.length < FIELD_SIZE
+            ? [...prev, playerId]
+            : prev
+        );
+      }
+      if (eventType === 'opponent_goal') setPenalties(restoreLastLifted);
 
       if (playerId) {
         setPlayerStates((prev) => {
@@ -938,14 +1080,13 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
         // un retour arrière visuel sur un échec réseau serait pire.
       }
     },
-    [matchId, playersOnField, applyCollective]
+    [matchId, playersOnField, penalties, applyCollective]
   );
 
   /** Annule la dernière saisie, quelle qu'elle soit. */
   const undoLast = useCallback(async () => {
     const last = history[0];
     if (!last) return null;
-    setHistory((h) => h.slice(1));
     await undoEvent(last.eventType, last.statKey, last.playerId);
     return last;
   }, [history, undoEvent]);
@@ -954,6 +1095,7 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
 
   const substitute = useCallback(
     (outId: string, inId: string) => {
+      if (expelledPlayers.some((p) => p.id === inId)) return;
       haptics.tapMedium();
       const next = playersOnField.map((id) => (id === outId ? inId : id));
       setPlayersOnField(next);
@@ -977,7 +1119,36 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
         }).catch(() => {});
       }
     },
-    [matchId, seconds, half, playersOnField]
+    [matchId, seconds, half, playersOnField, expelledPlayers]
+  );
+
+  /** Fin de l'infériorité : un remplaçant entre à la place de l'exclu. */
+  const completeTeam = useCallback(
+    (expelledId: string, inId: string) => {
+      const penalty = penalties.find((p) => p.playerId === expelledId);
+      if (!penalty || penaltyRemaining(penalty, half, seconds) > 0) return;
+      if (playersOnField.includes(inId) || expelledPlayers.some((p) => p.id === inId)) return;
+      haptics.tapMedium();
+      const next = [...playersOnField, inId];
+      setPlayersOnField(next);
+      setPenalties((prev) => prev.filter((p) => p.playerId !== expelledId));
+      setPlayerStates((prev) =>
+        prev[inId]
+          ? { ...prev, [inId]: { ...prev[inId], currentSequenceTime: 0, benchTime: 0 } }
+          : prev
+      );
+      if (matchId) {
+        createMatchEvent({
+          match_id: matchId,
+          event_type: 'substitution',
+          match_time_seconds: seconds,
+          half,
+          player_id: expelledId,
+          players_on_field: next,
+        }).catch(() => {});
+      }
+    },
+    [matchId, seconds, half, penalties, playersOnField, expelledPlayers]
   );
 
   const resetSequences = useCallback(() => {
@@ -999,6 +1170,7 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
     // après ce passage en 2ème MT pourrait comparer contre une ref restée à
     // { half: 1, ... } et laisser passer un instantané périmé.
     halfSecondsProgressRef.current = { half: 2, seconds: 0 };
+    setPenalties((prev) => carryPenalties(prev, seconds));
     setHalf(2);
     setSeconds(0);
     // Le règlement remet les fautes cumulées à zéro, mais le total du match
@@ -1010,7 +1182,7 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
     setTimeoutUs(false);
     setTimeoutOpponent(false);
     resetSequences();
-  }, [foulsUs, foulsOpponent, resetSequences]);
+  }, [seconds, foulsUs, foulsOpponent, resetSequences]);
 
   // ── Sauvegarde ────────────────────────────────────────────────────────────
 
@@ -1079,6 +1251,8 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
     convoquedPlayers,
     fieldPlayers,
     benchPlayers,
+    expelledPlayers,
+    activePenalties,
     playerStates,
     statRows,
     teamStats,
@@ -1116,11 +1290,13 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
     setTimeoutOpponent,
     // actions
     playersOnField,
+    currentMoment,
     recordEvent,
     undoEvent,
     undoLast,
     lastAction: history[0] ?? null,
     substitute,
+    completeTeam,
     saveMatch,
   };
 }

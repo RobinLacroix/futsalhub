@@ -49,7 +49,13 @@ import {
   VoiceOverlay,
   PlayerActionCard,
   BenchCard,
-  GoalTypeSheet,
+  ShotSheet,
+  ShotMap,
+  useShotFlow,
+  useAdvancedMode,
+  ModeSwitch,
+  ExpulsionBanner,
+  SubstitutionSheet,
   ScoreSheet,
   StatsTable,
   MatchStatsPanel,
@@ -59,9 +65,9 @@ import {
   PLAYER_ACTIONS,
   type RecorderAction,
 } from './recorder';
-import type { GoalType } from '../lib/services/matchEvents';
-import type { MatchEventType } from '../types';
+import type { MatchEventType, Player } from '../types';
 import { MomentumChart } from './charts/MomentumChart';
+import { isShot } from '../lib/shotLocation';
 import { currentAbsoluteMinute, lastEventAbsoluteMinute } from '../lib/matchMomentum';
 
 type View2 = 'saisie' | 'bilan';
@@ -86,17 +92,13 @@ export default function TabletMatchRecorder({
     useMatchRecorderExitGuard();
 
   const r = useMatchRecorder({ initialMatchId, onMatchFinished });
+  const [advanced, toggleAdvanced] = useAdvancedMode();
 
   const [view, setView] = useState<View2>('saisie');
   const [selectedForChange, setSelectedForChange] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [scoreSheet, setScoreSheet] = useState(false);
-  const [goalSheet, setGoalSheet] = useState<{
-    eventType: 'goal' | 'opponent_goal';
-    playerId?: string | null;
-    statKey?: string;
-  } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const layoutsRef = useRef<Record<string, { x: number; y: number; w: number; h: number }>>({});
@@ -143,17 +145,60 @@ export default function TabletMatchRecorder({
     [navigation, r.step, r.match, suppressExitGuard, setSuppressExitGuard]
   );
 
+  // ── Expulsion ─────────────────────────────────────────────────────────────
+
+  const [completingFor, setCompletingFor] = useState<Player | null>(null);
+
+  // Le carton rouge sort le joueur pour tout le match : seule action qui
+  // demande confirmation, une touche à côté coûterait un joueur.
+  const confirmRedCard = useCallback(
+    (playerId: string) => {
+      const p = r.convoquedPlayers.find((x) => x.id === playerId);
+      Alert.alert(
+        `Carton rouge pour ${p ? `${p.first_name} ${p.last_name}` : 'ce joueur'} ?`,
+        "Il est exclu pour le reste du match. L'équipe joue à un de moins pendant 2 min de chrono, ou jusqu'au prochain but encaissé.",
+        [
+          { text: 'Annuler', style: 'cancel' },
+          {
+            text: 'Exclure',
+            style: 'destructive',
+            onPress: () => {
+              r.recordEvent('red_card', playerId);
+              setSelectedForChange(null);
+            },
+          },
+        ]
+      );
+    },
+    [r]
+  );
+
+  const confirmCancelRed = useCallback(
+    (p: Player) =>
+      Alert.alert(`Annuler le carton rouge de ${p.last_name} ?`, 'Il revient sur le terrain.', [
+        { text: 'Non', style: 'cancel' },
+        { text: 'Annuler le carton', onPress: () => r.undoEvent('red_card', '', p.id) },
+      ]),
+    [r]
+  );
+
   // ── Saisie ────────────────────────────────────────────────────────────────
+
+  const shot = useShotFlow(r, advanced);
 
   const handleAction = useCallback(
     (playerId: string, a: RecorderAction) => {
-      if (a.eventType === 'goal') {
-        setGoalSheet({ eventType: 'goal', playerId, statKey: a.statKey });
+      if (isShot(a.eventType)) {
+        shot.start(a.eventType, playerId, a.statKey);
+        return;
+      }
+      if (a.eventType === 'red_card') {
+        confirmRedCard(playerId);
         return;
       }
       r.recordEvent(a.eventType, playerId, a.statKey || undefined);
     },
-    [r]
+    [r, shot, confirmRedCard]
   );
 
   const handleCardUndo = useCallback(
@@ -164,24 +209,9 @@ export default function TabletMatchRecorder({
     [r, showToast]
   );
 
-  const handleGoalType = useCallback(
-    (type: GoalType) => {
-      if (!goalSheet) return;
-      r.recordEvent(goalSheet.eventType, goalSheet.playerId ?? null, goalSheet.statKey, type);
-      setGoalSheet(null);
-    },
-    [goalSheet, r]
-  );
-
   const handleOpponent = useCallback(
-    (eventType: MatchEventType) => {
-      if (eventType === 'opponent_goal') {
-        setGoalSheet({ eventType: 'opponent_goal' });
-        return;
-      }
-      r.recordEvent(eventType);
-    },
-    [r]
+    (eventType: MatchEventType) => shot.start(eventType, null),
+    [shot]
   );
 
   const confirmNextHalf = useCallback(() => {
@@ -296,15 +326,20 @@ export default function TabletMatchRecorder({
   // ── Commandes vocales ─────────────────────────────────────────────────────
 
   const { isListening, startListening, stopListening, isAvailable: voiceAvailable } = useVoiceCommand({
-    players: r.convoquedPlayers,
+    // Un exclu ne peut plus ni agir ni rentrer : la dictée ne le propose pas.
+    players: r.convoquedPlayers.filter((p) => !r.expelledPlayers.includes(p)),
     playersOnField: r.playersOnField,
     onEvent: (eventType, player, statKey) => {
-      if (eventType === 'goal' || eventType === 'opponent_goal') {
-        setGoalSheet({ eventType, playerId: player?.id ?? null, statKey });
-        showToast(`${player ? `${player.first_name} · ` : ''}But — choisissez la phase`);
+      if (eventType === 'red_card' && player) {
+        confirmRedCard(player.id);
         return;
       }
-      r.recordEvent(eventType, player?.id ?? null, statKey || undefined);
+      if (isShot(eventType)) {
+        shot.start(eventType, player?.id ?? null, statKey || undefined);
+        if (advanced || eventType === 'goal' || eventType === 'opponent_goal') return;
+      } else {
+        r.recordEvent(eventType, player?.id ?? null, statKey || undefined);
+      }
       const label = PLAYER_ACTIONS.find((a) => a.eventType === eventType)?.label ?? eventType;
       showToast(`${player ? `${player.first_name} ${player.last_name}` : 'Adversaire'} · ${label}`);
     },
@@ -450,6 +485,12 @@ export default function TabletMatchRecorder({
           neverStarted={r.clockNeverStarted}
           onStart={r.startClock}
         />
+        <ExpulsionBanner
+          penalties={r.activePenalties}
+          players={r.convoquedPlayers}
+          onComplete={setCompletingFor}
+          onCancelCard={confirmCancelRed}
+        />
       </View>
 
       {view === 'saisie' ? (
@@ -461,6 +502,7 @@ export default function TabletMatchRecorder({
             <Text variant="caption" tone="secondary" weight="700" style={s.flex}>
               Sur le terrain — touchez une action, appui long pour l'annuler
             </Text>
+            <ModeSwitch advanced={advanced} onToggle={toggleAdvanced} />
             <TimeoutChip
               label="équipe"
               short="TM Éq"
@@ -519,11 +561,16 @@ export default function TabletMatchRecorder({
           <Text variant="caption" tone="secondary" weight="700" style={s.benchLabel}>
             Remplaçants — touchez pour sélectionner, ou glissez sur un joueur du terrain
           </Text>
+          {r.expelledPlayers.length > 0 && (
+            <Text variant="caption" weight="700" color={c.negative.default}>
+              Exclu : {r.expelledPlayers.map(playerShortName).join(', ')}
+            </Text>
+          )}
           {bench.length === 0 ? (
             <EmptyState
               icon="people-outline"
               title="Banc vide"
-              description="Tous les joueurs convoqués sont sur le terrain."
+              description="Aucun joueur disponible pour entrer."
               compact
             />
           ) : (
@@ -584,6 +631,14 @@ export default function TabletMatchRecorder({
             opponentName={r.match?.opponent_team}
           />
 
+          <ShotMap
+            events={r.momentumEvents}
+            ourTotal={r.teamStats.total}
+            opponentTotal={r.opponentShotsTotal}
+            width={600}
+            filterable
+          />
+
           <Card variant="flat" padding="md">
             <Text variant="headline" style={s.tableTitle}>
               Joueurs convoqués
@@ -593,16 +648,24 @@ export default function TabletMatchRecorder({
         </ScrollView>
       )}
 
-      <GoalTypeSheet
-        visible={!!goalSheet}
-        conceded={goalSheet?.eventType === 'opponent_goal'}
-        scorerName={
-          goalSheet?.playerId
-            ? r.convoquedPlayers.find((p) => p.id === goalSheet.playerId)?.last_name
-            : null
-        }
-        onSelect={handleGoalType}
-        onClose={() => setGoalSheet(null)}
+      <ShotSheet
+        pending={shot.pending}
+        players={r.convoquedPlayers}
+        onType={shot.chooseType}
+        onPlace={shot.place}
+        onClose={shot.dismiss}
+      />
+
+      <SubstitutionSheet
+        outgoing={completingFor}
+        title="Qui entre ?"
+        bench={r.benchPlayers}
+        playerStates={r.playerStates}
+        onSubstitute={(outId, inId) => {
+          r.completeTeam(outId, inId);
+          setCompletingFor(null);
+        }}
+        onClose={() => setCompletingFor(null)}
       />
 
       <ScoreSheet

@@ -18,6 +18,8 @@ type InsertPayload = {
   player_id?: string | null;
   players_on_field: string[];
   goal_type?: GoalType | null;
+  location_x?: number | null;
+  location_y?: number | null;
   /**
    * Demande à la RPC d'écrire elle-même le tir cadré apparié au but.
    *
@@ -105,8 +107,8 @@ async function rpcInsertMatchEvent(input: InsertPayload): Promise<void> {
     p_half: half,
     p_player_id: input.player_id ?? null,
     p_players_on_field: playersOnField,
-    p_location_x: null,
-    p_location_y: null,
+    p_location_x: input.location_x ?? null,
+    p_location_y: input.location_y ?? null,
     p_goal_type: goalType,
     p_write_pair: input.write_pair === true,
   });
@@ -169,6 +171,8 @@ export async function getPendingInsertEventsForMatch(matchId: string): Promise<M
               event_type: paired,
               player_id: r.payload.event_type === 'goal' ? r.payload.player_id ?? null : null,
               goal_type: null,
+              location_x: null,
+              location_y: null,
             },
             `${r.localEventId}-pair`
           )
@@ -216,6 +220,8 @@ export function syntheticMatchEvent(input: InsertPayload, localEventId: string):
     player_id: input.player_id ?? null,
     players_on_field: sanitizePlayersOnField(input.players_on_field ?? []),
     goal_type: input.goal_type ?? null,
+    location_x: input.location_x ?? null,
+    location_y: input.location_y ?? null,
     created_at: new Date().toISOString(),
   };
 }

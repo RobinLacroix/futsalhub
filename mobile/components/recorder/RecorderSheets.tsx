@@ -1,7 +1,7 @@
 /**
  * Feuilles modales du match recorder (P1-3)
  *
- * Les trois versions précédentes étaient des `Modal` montés à la main avec un
+ * Les versions précédentes étaient des `Modal` montés à la main avec un
  * `TouchableWithoutFeedback` imbriqué pour bloquer la propagation. La tablette
  * avait dû ajouter un `modalOpenedAtRef` pour ignorer le « ghost tap » — le
  * doigt levé du bouton d'ouverture qui traversait l'overlay et refermait la
@@ -17,8 +17,7 @@ import { HIT_SLOP_MIN } from '../../lib/design/tokens';
 import { haptics } from '../../lib/design/haptics';
 import { Text, Sheet, EmptyState, Button } from '../ui';
 import { formatSeconds } from '../../utils/matchUtils';
-import { GOAL_TYPES, isGoalkeeper, playerDisplayName, type PlayerState } from './recorderModel';
-import type { GoalType } from '../../lib/services/matchEvents';
+import { isGoalkeeper, playerDisplayName, type PlayerState } from './recorderModel';
 import type { Player } from '../../types';
 
 // ─── Choix du remplaçant ─────────────────────────────────────────────────────
@@ -26,6 +25,8 @@ import type { Player } from '../../types';
 export interface SubstitutionSheetProps {
   /** Joueur sortant. `null` ferme la feuille. */
   outgoing: Player | null;
+  /** Remplace « Remplacer … », pour compléter l'équipe après une expulsion. */
+  title?: string;
   bench: Player[];
   playerStates: Record<string, PlayerState>;
   onSubstitute: (outId: string, inId: string) => void;
@@ -34,6 +35,7 @@ export interface SubstitutionSheetProps {
 
 export function SubstitutionSheet({
   outgoing,
+  title,
   bench,
   playerStates,
   onSubstitute,
@@ -52,14 +54,14 @@ export function SubstitutionSheet({
     <Sheet
       visible={!!outgoing}
       onClose={onClose}
-      title={outgoing ? `Remplacer ${outgoing.first_name} ${outgoing.last_name}` : ''}
+      title={title ?? (outgoing ? `Remplacer ${outgoing.first_name} ${outgoing.last_name}` : '')}
       subtitle="Banc trié par temps de jeu, le moins utilisé en premier"
     >
       {sorted.length === 0 ? (
         <EmptyState
           icon="people-outline"
           title="Banc vide"
-          description="Tous les joueurs convoqués sont sur le terrain."
+          description="Aucun joueur disponible pour entrer."
           compact
         />
       ) : (
@@ -97,60 +99,6 @@ export function SubstitutionSheet({
           );
         })
       )}
-    </Sheet>
-  );
-}
-
-// ─── Type de but ─────────────────────────────────────────────────────────────
-
-export interface GoalTypeSheetProps {
-  visible: boolean;
-  conceded: boolean;
-  scorerName?: string | null;
-  onSelect: (type: GoalType) => void;
-  onClose: () => void;
-}
-
-export function GoalTypeSheet({
-  visible,
-  conceded,
-  scorerName,
-  onSelect,
-  onClose,
-}: GoalTypeSheetProps) {
-  const s = useStyles();
-  const { theme } = useTheme();
-
-  return (
-    <Sheet
-      visible={visible}
-      onClose={onClose}
-      title={conceded ? 'But encaissé' : 'But marqué'}
-      subtitle={
-        conceded
-          ? "Dans quelle phase l'adversaire a-t-il marqué ?"
-          : scorerName
-            ? `Buteur : ${scorerName}. Dans quelle phase ?`
-            : 'Dans quelle phase le but a-t-il été marqué ?'
-      }
-    >
-      {GOAL_TYPES.map((g) => (
-        <Pressable
-          key={g.value}
-          onPress={() => onSelect(g.value)}
-          style={({ pressed }) => [s.row, pressed && s.pressed]}
-          accessibilityRole="button"
-          accessibilityLabel={g.label}
-        >
-          <View style={s.goalIcon}>
-            <Ionicons name={g.icon} size={18} color={theme.colors.accent.default} />
-          </View>
-          <Text variant="body" weight="600" style={s.flex}>
-            {g.label}
-          </Text>
-          <Ionicons name="chevron-forward" size={18} color={theme.colors.text.tertiary} />
-        </Pressable>
-      ))}
     </Sheet>
   );
 }
@@ -345,15 +293,6 @@ const useStyles = makeStyles((t) => ({
   },
   rowMain: { flex: 1, gap: 2 },
   rowTitle: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
-
-  goalIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: t.colors.accent.subtle,
-  },
 
   scoreRow: { flexDirection: 'row', justifyContent: 'space-around', paddingVertical: t.space.lg },
   scoreCol: { alignItems: 'center', gap: t.space.md },

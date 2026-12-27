@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   View,
   Text,
@@ -9,11 +9,14 @@ import {
   Dimensions,
   Modal,
 } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { supabase } from '../../../../lib/supabase';
 import { getMatchPlayerRatings, setMatchCoachEvaluation, getCoachNotes, setCoachNote } from '../../../../lib/services/matchRatings';
 import type { CoachEvaluation, MatchPlayerRating } from '../../../../types';
+import { ShotMap } from '../../../../components/recorder';
 import { MomentumChart } from '../../../../components/charts/MomentumChart';
+import { RotationChart } from '../../../../components/charts/RotationChart';
+import { halfDurationsMinutes } from '../../../../lib/matchMomentum';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -47,6 +50,9 @@ interface EventRow {
   half: number;
   player_id: string | null;
   players_on_field: string[] | null;
+  location_x: number | null;
+  location_y: number | null;
+  created_at: string;
 }
 
 interface PlayerRow {
@@ -54,6 +60,7 @@ interface PlayerRow {
   first_name: string;
   last_name: string;
   number: number;
+  position: string | null;
 }
 
 // ─── Constants ─────────────────────────────────────────────────────────────────
@@ -61,6 +68,8 @@ interface PlayerRow {
 const AMBER = '#FFB020';
 const DARK_BG = '#0E0E10';
 const CARD_BG = 'rgba(255,255,255,0.05)';
+// CARD_BG posé sur DARK_BG, en opaque : masque ce qui passe derrière un texte.
+const CARD_BG_OPAQUE = '#1A1A1C';
 const BORDER = 'rgba(255,255,255,0.08)';
 const TEXT = '#f9fafb';
 const MUTED = '#9ca3af';
@@ -265,10 +274,13 @@ export default function MatchReportScreen() {
   const [ratings, setRatings] = useState<Record<string, MatchPlayerRating>>({});
   const [coachNotes, setCoachNotes] = useState<Record<string, number>>({});
 
-  useEffect(() => {
-    if (!matchId) return;
-    load();
-  }, [matchId]);
+  // Au focus et pas au montage : au retour de la correction, le rapport doit
+  // montrer les chiffres corrigés.
+  useFocusEffect(
+    useCallback(() => {
+      if (matchId) load();
+    }, [matchId])
+  );
 
   async function handleSelectEval(next: CoachEvaluation) {
     const value = coachEval === next ? null : next;
@@ -306,8 +318,6 @@ export default function MatchReportScreen() {
   }
 
   async function load() {
-    setLoading(true);
-
     const { data: m } = await supabase
       .from('matches')
       .select('*')
@@ -338,7 +348,7 @@ export default function MatchReportScreen() {
 
     const { data: evts } = await supabase
       .from('match_events')
-      .select('id, event_type, match_time_seconds, half, player_id, players_on_field')
+      .select('id, event_type, match_time_seconds, half, player_id, players_on_field, location_x, location_y, created_at')
       .eq('match_id', matchId)
       .order('half').order('match_time_seconds');
 
@@ -347,12 +357,13 @@ export default function MatchReportScreen() {
 
     const fromEvents = evtsArr.filter(e => e.player_id).map(e => e.player_id as string);
     const fromMatch = (m.players ?? []).map((p: { id: string }) => p.id);
-    const allIds = [...new Set([...fromEvents, ...fromMatch])];
+    const fromLineups = evtsArr.flatMap(e => e.players_on_field ?? []);
+    const allIds = [...new Set([...fromEvents, ...fromMatch, ...fromLineups])];
 
     if (allIds.length) {
       const { data: ps } = await supabase
         .from('players')
-        .select('id, first_name, last_name, number')
+        .select('id, first_name, last_name, number, position')
         .in('id', allIds);
       setPlayers(ps ?? []);
     }
@@ -416,14 +427,31 @@ export default function MatchReportScreen() {
   const gbt = match.goals_by_type ?? { offensive: 0, transition: 0, cpa: 0, superiority: 0 };
   const cbt = match.conceded_by_type ?? { offensive: 0, transition: 0, cpa: 0, superiority: 0 };
 
+  // Le chrono tourne en continu : une mi-temps dépasse souvent 20 minutes.
+  const { h1: h1Min, h2: h2Min } = halfDurationsMinutes(events);
+  const matchMin = h1Min + h2Min;
+  const absoluteMinute = (e: EventRow) => (e.half === 1 ? 0 : h1Min) + e.match_time_seconds / 60;
+
   const goalTimeline = events
     .filter(e => e.event_type === 'goal' || e.event_type === 'opponent_goal')
     .map(e => ({
       ...e,
       isOurs: e.event_type === 'goal',
-      minute: Math.ceil((e.half === 1 ? 0 : 20) + e.match_time_seconds / 60),
-      pct: Math.min(0.99, ((e.half === 1 ? 0 : 20) + e.match_time_seconds / 60) / 40),
+      minute: Math.ceil(absoluteMinute(e)),
+      pct: Math.min(99, (absoluteMinute(e) / matchMin) * 100),
+      raised: false,
     }));
+  // Deux buts proches de la même équipe : le second s'écarte de l'axe, sinon
+  // leurs minutes se superposent sur téléphone.
+  [true, false].forEach(ours => {
+    const side = goalTimeline.filter(g => g.isOurs === ours).sort((a, b) => a.pct - b.pct);
+    side.forEach((g, i) => {
+      const prev = side[i - 1];
+      g.raised = !!prev && !prev.raised && g.pct - prev.pct < 6;
+    });
+  });
+  // Les buts écartés d'abord : leur tige passe derrière la minute du voisin.
+  goalTimeline.sort((a, b) => Number(b.raised) - Number(a.raised));
 
   // Événements de but pour le calcul +/-
   const goalEvents = events.filter(
@@ -508,6 +536,14 @@ export default function MatchReportScreen() {
         </View>
       </View>
 
+      <TouchableOpacity
+        onPress={() => router.push(`/(tabs)/tracker/match-events/${matchId}`)}
+        style={styles.correctBtn}
+        accessibilityRole="button"
+      >
+        <Text style={styles.correctBtnText}>Corriger les actions du match</Text>
+      </TouchableOpacity>
+
       {/* Volet A : évaluation du match par le coach */}
       <View style={styles.card}>
         <View style={styles.evalHeader}>
@@ -555,6 +591,21 @@ export default function MatchReportScreen() {
         </View>
       )}
 
+      {events.some(e => e.location_x != null) && (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Localisation des tirs</Text>
+          <ShotMap
+            events={events}
+            ourTotal={totalShots}
+            opponentTotal={oppTotalShots}
+            width={timelineW - 12}
+            textColor={MUTED}
+            lineColor="rgba(255,255,255,0.3)"
+            backgroundColor="#1A1A1D"
+          />
+        </View>
+      )}
+
       {/* Momentum du match */}
       {events.length > 0 && (
         <View style={styles.card}>
@@ -565,6 +616,25 @@ export default function MatchReportScreen() {
             opponentName={match.opponent_team || 'Adversaire'}
             gridColor={BORDER}
             textColor={MUTED}
+          />
+        </View>
+      )}
+
+      {/* Rotations */}
+      {events.some(e => (e.players_on_field?.length ?? 0) > 0) && (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Rotations</Text>
+          <RotationChart
+            events={events}
+            players={players.map(p => ({
+              id: p.id,
+              name: `${p.first_name.charAt(0)}. ${p.last_name}`,
+              number: p.number,
+              isGoalkeeper: (p.position ?? '').toLowerCase() === 'gardien',
+            }))}
+            gridColor={BORDER}
+            textColor={TEXT}
+            mutedColor={MUTED}
           />
         </View>
       )}
@@ -583,27 +653,26 @@ export default function MatchReportScreen() {
       {goalTimeline.length > 0 && (
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>Chronologie des buts</Text>
-          <View style={{ height: 80, marginTop: 8 }}>
+          <View style={{ height: 136, marginTop: 8 }}>
             {/* Axe */}
-            <View style={[styles.timelineAxis, { width: timelineW }]} />
+            <View style={styles.timelineAxis} />
             {/* Séparateur mi-temps */}
-            <View style={[styles.timelineMid, { left: timelineW / 2 }]} />
-            <Text style={[styles.timelineMidLabel, { left: timelineW / 2 - 10 }]}>MT</Text>
+            <View style={[styles.timelineMid, { left: `${(h1Min / matchMin) * 100}%` }]} />
+            <Text style={[styles.timelineMidLabel, { left: `${(h1Min / matchMin) * 100}%` }]}>MT</Text>
 
             {/* Buts */}
             {goalTimeline.map((g, i) => {
-              const x = g.pct * timelineW;
               return (
-                <View key={i} style={[styles.goalMarkerWrap, { left: x }]}>
+                <View key={i} style={[styles.goalMarkerWrap, { left: `${g.pct}%` }]}>
                   {g.isOurs ? (
                     <View style={styles.goalAbove}>
                       <Text style={styles.goalMinuteAbove}>{g.minute}&apos;</Text>
                       <View style={[styles.goalDot, { backgroundColor: '#10B981' }]} />
-                      <View style={[styles.goalStem, { backgroundColor: '#10B981' }]} />
+                      <View style={[styles.goalStem, g.raised && styles.goalStemRaised, { backgroundColor: '#10B981' }]} />
                     </View>
                   ) : (
                     <View style={styles.goalBelow}>
-                      <View style={[styles.goalStem, { backgroundColor: '#EF4444' }]} />
+                      <View style={[styles.goalStem, g.raised && styles.goalStemRaised, { backgroundColor: '#EF4444' }]} />
                       <View style={[styles.goalDot, { backgroundColor: '#EF4444' }]} />
                       <Text style={styles.goalMinuteBelow}>{g.minute}&apos;</Text>
                     </View>
@@ -764,6 +833,17 @@ const styles = StyleSheet.create({
   metaRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 12, marginTop: 10 },
   metaText: { fontSize: 11, color: MUTED },
 
+  correctBtn: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: AMBER,
+    marginBottom: 12,
+  },
+  correctBtnText: { color: AMBER, fontSize: 14, fontWeight: '700' },
+
   statRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
   statCard: {
     flex: 1,
@@ -799,43 +879,49 @@ const styles = StyleSheet.create({
 
   timelineAxis: {
     position: 'absolute',
-    top: 38,
+    left: 0,
+    right: 0,
+    top: 66,
     height: 4,
     backgroundColor: 'rgba(255,255,255,0.15)',
     borderRadius: 2,
   },
   timelineMid: {
     position: 'absolute',
-    top: 30,
+    top: 58,
     width: 1,
     height: 20,
     backgroundColor: 'rgba(255,255,255,0.3)',
   },
   timelineMidLabel: {
     position: 'absolute',
-    top: 12,
+    top: 44,
+    marginLeft: -6,
     fontSize: 9,
     color: MUTED,
   },
   goalMarkerWrap: {
     position: 'absolute',
+    top: 0,
+    bottom: 0,
   },
   goalAbove: {
     alignItems: 'center',
     position: 'absolute',
-    bottom: 38,
+    bottom: 70,
     left: -8,
   },
   goalBelow: {
     alignItems: 'center',
     position: 'absolute',
-    top: 42,
+    top: 70,
     left: -8,
   },
   goalDot: { width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: DARK_BG },
   goalStem: { width: 2, height: 10 },
-  goalMinuteAbove: { fontSize: 9, fontWeight: '700', color: '#10B981', marginBottom: 2 },
-  goalMinuteBelow: { fontSize: 9, fontWeight: '700', color: '#EF4444', marginTop: 2 },
+  goalStemRaised: { height: 37 },
+  goalMinuteAbove: { fontSize: 9, fontWeight: '700', color: '#10B981', marginBottom: 2, backgroundColor: CARD_BG_OPAQUE },
+  goalMinuteBelow: { fontSize: 9, fontWeight: '700', color: '#EF4444', marginTop: 2, backgroundColor: CARD_BG_OPAQUE },
   timelineLegend: { flexDirection: 'row', justifyContent: 'center', gap: 20, marginTop: 12 },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   legendDot: { width: 10, height: 10, borderRadius: 5 },

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
 import { supabase } from '@/lib/supabaseClient'
+import { halfDurationsMinutes } from '@/lib/matchMomentum'
 import { matchRatingsService } from '@/lib/services'
 import type { CoachEvaluation, MatchPlayerRating } from '@/types'
 import { CoachNoteCell } from './CoachNoteCell'
@@ -375,13 +376,19 @@ export default function MatchReportPage() {
         .map(p => ({ id: p.id, number: p.number, name: `${p.first_name} ${p.last_name}` }))
         .sort((a, b) => a.number - b.number)
 
+  // Le chrono tourne en continu : une mi-temps dépasse souvent 20 minutes.
+  const { h1: h1Min, h2: h2Min } = halfDurationsMinutes(events)
+  const matchMin = h1Min + h2Min
+  const halfTimeLeft = `${(h1Min / matchMin) * 100}%`
+  const absoluteMinute = (e: EventRow) => (e.half === 1 ? 0 : h1Min) + e.match_time_seconds / 60
+
   const goalTimeline = events
     .filter(e => e.event_type === 'goal' || e.event_type === 'opponent_goal')
     .map(e => ({
       ...e,
       isOurs: e.event_type === 'goal',
-      minute: Math.ceil((e.half === 1 ? 0 : 20) + e.match_time_seconds / 60),
-      pct: Math.min(99, ((e.half === 1 ? 0 : 20) + e.match_time_seconds / 60) / 40 * 100),
+      minute: Math.ceil(absoluteMinute(e)),
+      pct: Math.min(99, absoluteMinute(e) / matchMin * 100),
     }))
 
   const hasEvents = events.length > 0
@@ -581,13 +588,13 @@ export default function MatchReportPage() {
             <div className="relative mx-4" style={{ height: 72 }}>
               {/* Axis labels */}
               <div className="absolute -left-3 top-1/2 -translate-y-1/2 text-xs text-gray-400">0&apos;</div>
-              <div className="absolute left-1/2 -translate-x-1/2 -top-5 text-xs text-gray-400 font-medium">Mi-temps</div>
-              <div className="absolute -right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400">40&apos;</div>
+              <div className="absolute -translate-x-1/2 -top-5 text-xs text-gray-400 font-medium" style={{ left: halfTimeLeft }}>Mi-temps</div>
+              <div className="absolute -right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400">{Math.ceil(matchMin)}&apos;</div>
 
               {/* Main bar */}
               <div className="absolute top-1/2 -translate-y-1/2 left-0 right-0 h-1.5 bg-gray-200 rounded-full">
                 {/* Halftime marker */}
-                <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-0.5 h-5 bg-gray-300 rounded" />
+                <div className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-0.5 h-5 bg-gray-300 rounded" style={{ left: halfTimeLeft }} />
               </div>
 
               {/* Goal markers */}
