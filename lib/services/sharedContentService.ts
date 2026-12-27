@@ -25,13 +25,28 @@ export interface CreateSharedFileInput {
 }
 
 export interface ContentAnalyticsRow {
-  content_id:    string;
-  content_title: string;
-  content_type:  string;
-  folder_name:   string | null;
-  player_id:     string | null;
-  player_name:   string | null;
-  viewed_at:     string | null;
+  content_id:      string;
+  content_title:   string;
+  content_type:    string;
+  folder_name:     string | null;
+  /** Équipe du contenu (null = partagé à tout le club). */
+  content_team_id: string | null;
+  player_id:       string | null;
+  player_name:     string | null;
+  /** Effectifs du joueur accessibles au coach (équipe principale + secondaires). */
+  player_team_ids: string[] | null;
+  viewed_at:       string | null;
+}
+
+/**
+ * Une ligne d'audience appartient-elle à l'effectif `squadId` ? `null` = tous.
+ * Une ouverture compte si le joueur est dans l'effectif ; un contenu sans
+ * ouverture reste visible s'il est destiné à cet effectif (ou à tout le club).
+ */
+export function rowInSquad(r: ContentAnalyticsRow, squadId: string | null): boolean {
+  if (!squadId) return true;
+  if (r.player_id) return r.player_team_ids?.includes(squadId) ?? false;
+  return r.content_team_id === null || r.content_team_id === squadId;
 }
 
 function isYoutubeUrl(url: string): boolean {
@@ -234,7 +249,7 @@ export const sharedContentService = {
   },
 
   async getSharedContentAnalytics(teamId: string): Promise<ContentAnalyticsRow[]> {
-    const { data, error } = await supabase.rpc('get_shared_content_analytics', { p_team_id: teamId });
+    const { data, error } = await supabase.rpc('get_shared_content_analytics_by_squad', { p_team_id: teamId });
     if (error) throw error;
     return (data ?? []) as ContentAnalyticsRow[];
   },

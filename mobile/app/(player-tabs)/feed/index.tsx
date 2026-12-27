@@ -16,6 +16,7 @@ export default function PlayerFeedScreen() {
       teamId={teamId}
       onOpenPost={(postId) => router.push(`/(player-tabs)/feed/${postId}`)}
       calendarPath="/(player-tabs)"
+      viewer="player"
     />
   );
 }

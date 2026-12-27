@@ -12,7 +12,7 @@ import {
   type MatchTypeFilter,
   type PlayerRadarResult,
 } from '../../lib/services/players';
-import { getTrainingsByTeam } from '../../lib/services/trainings';
+import { getPlayerTrainingCalendar } from '../../lib/services/trainings';
 import { getMyOwnFeedbackHistory, type PlayerFeedbackRow } from '../../lib/services/feedback';
 import { getMyPlayerTeamIds } from '../../lib/services/playerConvocations';
 import { supabase } from '../../lib/supabase';
@@ -47,19 +47,16 @@ export default function PlayerProfileScreen() {
       setTeamId(tid);
       setInitialEvents((eventsRes.data ?? []) as PlayerEvent[]);
 
-      if (tid) {
-        const trainings = await getTrainingsByTeam(tid, activeSeason);
-        const sorted = [...(trainings ?? [])].sort(
-          (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
-        );
-        setAllSessions(
-          sorted.map(t => ({
-            date: t.date,
-            status: (t.attendance?.[player.id] ?? 'not_recorded') as TrainingSession['status'],
-            excused: t.attendance_excused?.[player.id],
-          }))
-        );
-      }
+      const trainings = await getPlayerTrainingCalendar(player.id, activeSeason).catch(() => []);
+      setAllSessions(
+        trainings.map((t) => ({
+          date: t.date,
+          status: t.status as TrainingSession['status'],
+          excused: t.excused,
+          isOtherTeam: t.isOtherTeam,
+          isConvoked: t.isConvoked,
+        }))
+      );
     } catch {
       // silently degrade — stats still load below
     } finally {

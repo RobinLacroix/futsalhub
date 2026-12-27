@@ -85,6 +85,18 @@ export interface PlayerFormData {
 // - injured : blessé (ne peut pas participer)
 export type PlayerStatus = 'present' | 'late' | 'absent' | 'injured';
 
+// Tranche de retard déclarée par le joueur lui-même (set_my_training_attendance).
+export type LateDelay = '0-5' | '5-15' | '15+';
+
+export const LATE_DELAY_OPTIONS: { value: LateDelay; label: string }[] = [
+  { value: '0-5', label: '0 à 5 min' },
+  { value: '5-15', label: '5 à 15 min' },
+  { value: '15+', label: '15 min et +' },
+];
+
+export const lateDelayLabel = (v?: string | null): string | null =>
+  LATE_DELAY_OPTIONS.find((o) => o.value === v)?.label ?? null;
+
 export type PlayerEventType = 'interview' | 'injury' | 'suspension' | 'feedback';
 
 export interface PlayerEvent {

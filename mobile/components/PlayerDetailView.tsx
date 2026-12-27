@@ -74,6 +74,10 @@ export type TrainingSession = {
   status: SessionStatus;
   /** Pertinent seulement quand status est 'absent' ou 'late'. */
   excused?: boolean;
+  /** Séance d'une autre équipe que celles du joueur (contour léger). */
+  isOtherTeam?: boolean;
+  /** Joueur convoqué (base du calcul d'assiduité). Absent = convoqué (rétro-compatible). */
+  isConvoked?: boolean;
 };
 export type PlayerStats = {
   matches_played: number;
@@ -303,17 +307,23 @@ export function PlayerDetailView({
     [allSessions]
   );
 
+  // Assiduité = séances passées où le joueur est convoqué, toutes équipes confondues.
+  const countedSessions = useMemo(
+    () => pastSessions.filter((s) => s.isConvoked !== false),
+    [pastSessions]
+  );
+
   const attendance = useMemo(() => {
-    const recorded = pastSessions.filter((s) => s.status !== 'not_recorded');
-    const by = (s: SessionStatus) => pastSessions.filter((x) => x.status === s).length;
+    const recorded = countedSessions;
+    const by = (s: SessionStatus) => countedSessions.filter((x) => x.status === s).length;
     const present = by('present');
     const late = by('late');
     const attended = present + late;
-    const absentOrLate = pastSessions.filter((s) => s.status === 'absent' || s.status === 'late');
+    const absentOrLate = countedSessions.filter((s) => s.status === 'absent' || s.status === 'late');
     const excused = absentOrLate.filter((s) => s.excused).length;
     const unexcused = absentOrLate.length - excused;
-    const unexcusedAbsent = pastSessions.filter((s) => s.status === 'absent' && !s.excused).length;
-    const unexcusedLate = pastSessions.filter((s) => s.status === 'late' && !s.excused).length;
+    const unexcusedAbsent = countedSessions.filter((s) => s.status === 'absent' && !s.excused).length;
+    const unexcusedLate = countedSessions.filter((s) => s.status === 'late' && !s.excused).length;
     return {
       recorded: recorded.length,
       present,
@@ -327,7 +337,7 @@ export function PlayerDetailView({
       unexcusedAbsent,
       unexcusedLate,
     };
-  }, [pastSessions]);
+  }, [countedSessions]);
 
   const monthGroups = useMemo(() => groupByMonth(pastSessions), [pastSessions]);
   const styles = useMemo(() => makeStyles(p), [p]);
@@ -646,7 +656,7 @@ export function PlayerDetailView({
             <>
               <View style={[styles.divider, { backgroundColor: p.divider }]} />
               <Text variant="caption" tone="tertiary">
-                {pastSessions.length} séances cette saison
+                {countedSessions.length} séances convoquées cette saison
               </Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.calScroll}>
                 <View style={styles.calRow}>
@@ -659,7 +669,11 @@ export function PlayerDetailView({
                         {group.items.map((s, i) => (
                           <View
                             key={i}
-                            style={[styles.calDot, { backgroundColor: sessionColor(s.status, p) }]}
+                            style={[
+                              styles.calDot,
+                              { backgroundColor: sessionColor(s.status, p) },
+                              s.isOtherTeam && { borderWidth: 1.5, borderColor: p.text2 },
+                            ]}
                           />
                         ))}
                       </View>

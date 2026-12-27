@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { View, Alert, KeyboardAvoidingView, Platform, FlatList, Linking } from 'react-native';
+import { View, Alert, KeyboardAvoidingView, Platform, FlatList } from 'react-native';
 import { useRouter } from 'expo-router';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { fr } from 'date-fns/locale';
@@ -7,6 +7,7 @@ import { useTheme, makeStyles } from '../../contexts/ThemeContext';
 import { Text, Card, Badge, Button, IconButton, Input, EmptyState, SkeletonDetail } from '../ui';
 import { haptics } from '../../lib/design/haptics';
 import { postTypeEmoji, linkButtonLabel } from './postType';
+import { openFeedLink, type FeedViewer } from './openFeedLink';
 import {
   getTeamPost,
   getPostComments,
@@ -30,6 +31,7 @@ export function PostDetail({
   isStaff,
   onPostDeleted,
   calendarPath,
+  viewer,
 }: {
   postId: string;
   currentUserId: string | null;
@@ -37,6 +39,8 @@ export function PostDetail({
   onPostDeleted: () => void;
   /** Route calendrier du rôle courant : un post 'planning' y renvoie toujours (cf. FeedList). */
   calendarPath: string;
+  /** Cf. FeedList. */
+  viewer: FeedViewer;
 }) {
   const s = useStyles();
   const { theme } = useTheme();
@@ -125,8 +129,7 @@ export function PostDetail({
   const canManagePost = isStaff || post.author_user_id === currentUserId;
   const emoji = postTypeEmoji(post.post_type);
   const openLink = (url: string) => {
-    if (url.startsWith('/')) router.push(url as never);
-    else void Linking.openURL(url);
+    openFeedLink(url, { push: router.push, viewer, teamId: post.team_id });
   };
 
   return (
@@ -166,7 +169,7 @@ export function PostDetail({
               />
             ) : post.link_url ? (
               <Button
-                label={linkButtonLabel(post.post_type)}
+                label={linkButtonLabel(post.post_type, post.link_url)}
                 onPress={() => openLink(post.link_url!)}
                 variant="secondary"
                 size="sm"

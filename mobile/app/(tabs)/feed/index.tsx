@@ -17,6 +17,7 @@ export default function CoachFeedScreen() {
       onOpenPost={(postId) => router.push(`/(tabs)/feed/${postId}`)}
       onCompose={canEditActiveTeam ? () => router.push('/(tabs)/feed/new-post') : undefined}
       calendarPath="/(tabs)/calendar"
+      viewer="staff"
     />
   );
 }

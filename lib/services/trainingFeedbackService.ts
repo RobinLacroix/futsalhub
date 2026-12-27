@@ -212,6 +212,25 @@ export interface PlayerTrainingFeedbackRow {
 }
 
 /**
+ * Historique des feedbacks du joueur connecté, toutes équipes confondues. RPC
+ * SECURITY DEFINER : la RLS de training_player_feedback ne couvre que le staff
+ * (has_club_access), un select direct côté joueur renvoie donc vide.
+ */
+export async function getMyFeedbackHistory(): Promise<PlayerTrainingFeedbackRow[]> {
+  const { data, error } = await supabase.rpc('get_my_feedback_history');
+  if (error) throw error;
+  return ((data ?? []) as any[]).map((row) => ({
+    training_id: row.training_id ?? null,
+    match_id: row.match_id ?? null,
+    date: row.date ?? '',
+    auto_evaluation: row.auto_evaluation ?? null,
+    rpe: row.rpe ?? null,
+    physical_form: row.physical_form ?? null,
+    pleasure: row.pleasure ?? null,
+  }));
+}
+
+/**
  * Récupère l'historique des feedbacks (séance ET match) pour un joueur, pour
  * le graphique évolutif du profil. `training_id`/`match_id` sont mutuellement
  * exclusifs (contrainte CHECK) : on embed les deux relations sans `!inner`

@@ -18,14 +18,14 @@
  *   état : ni annoncées, ni atteignables.
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, StyleSheet, ScrollView, Pressable } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTheme } from '../../contexts/ThemeContext';
 import { haptics } from '../../lib/design/haptics';
 import { Text, Card, Button, Badge, Sheet, Stat, EmptyState, SkeletonList, ChipGroup, type ChipOption } from '../ui';
 import { LineChart } from '../charts/LineChart';
-import type { ContentAnalyticsRow } from '../../lib/services/sharedContent';
+import { rowInSquad, type ContentAnalyticsRow } from '../../lib/services/sharedContent';
 
 type DateRange = '7d' | '30d' | '90d' | 'all';
 
@@ -41,7 +41,10 @@ const RANGE_DAYS: Record<Exclude<DateRange, 'all'>, number> = { '7d': 7, '30d': 
 export interface ShareAnalyticsSheetProps {
   visible: boolean;
   onClose: () => void;
-  rows: ContentAnalyticsRow[];
+  allRows: ContentAnalyticsRow[];
+  /** Effectifs sélectionnables ; la vue s'ouvre sur `defaultSquadId`. */
+  squads: { id: string; name: string }[];
+  defaultSquadId: string;
   loading: boolean;
   error: string | null;
   onRetry: () => void;
@@ -50,7 +53,9 @@ export interface ShareAnalyticsSheetProps {
 export function ShareAnalyticsSheet({
   visible,
   onClose,
-  rows,
+  allRows,
+  squads,
+  defaultSquadId,
   loading,
   error,
   onRetry,
@@ -61,7 +66,15 @@ export function ShareAnalyticsSheet({
   const [range, setRange] = useState<DateRange>('30d');
   const [playerFilter, setPlayerFilter] = useState<string | null>(null);
   const [contentFilter, setContentFilter] = useState<string[]>([]);
-  const [picker, setPicker] = useState<'player' | 'content' | null>(null);
+  const [picker, setPicker] = useState<'player' | 'content' | 'squad' | null>(null);
+  // null = somme de tous les effectifs.
+  const [squadFilter, setSquadFilter] = useState<string | null>(defaultSquadId);
+
+  // L'équipe active peut changer (ou arriver après le premier rendu) : repartir dessus.
+  useEffect(() => { setSquadFilter(defaultSquadId); setPlayerFilter(null); setContentFilter([]); }, [defaultSquadId]);
+
+  const rows = useMemo(() => allRows.filter((r) => rowInSquad(r, squadFilter)), [allRows, squadFilter]);
+  const squadLabel = squadFilter ? squads.find((t) => t.id === squadFilter)?.name ?? 'Effectif' : 'Tous les effectifs';
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   // ── Dérivés ───────────────────────────────────────────────────────────────
@@ -220,6 +233,12 @@ export function ShareAnalyticsSheet({
         ) : (
           <View style={{ gap: theme.space.lg }}>
             <ChipGroup label="Période" options={RANGES} value={range} onChange={setRange} />
+
+            {squads.length > 1 && (
+              <View style={styles.dropdownRow}>
+                {dropdown(squadLabel, squadFilter !== defaultSquadId, () => setPicker('squad'), `Filtrer par effectif, actuellement ${squadLabel}`)}
+              </View>
+            )}
 
             <View style={styles.dropdownRow}>
               {dropdown(playerLabel, !!playerFilter, () => setPicker('player'), `Filtrer par joueur, actuellement ${playerLabel}`)}
@@ -414,6 +433,41 @@ export function ShareAnalyticsSheet({
       {/* Sélecteurs en feuilles distinctes. Avant, c'était un panneau superposé
           à l'intérieur de la feuille d'audience, et les deux gestes de fermeture
           se disputaient le même toucher. */}
+      <Sheet
+        visible={picker === 'squad'}
+        onClose={() => setPicker(null)}
+        title="Filtrer par effectif"
+        subtitle="Effectif de rattachement des joueurs."
+      >
+        <View style={styles.pickList}>
+          {squads.map((t) => (
+            <PickRow
+              key={t.id}
+              label={t.id === defaultSquadId ? `${t.name} (équipe active)` : t.name}
+              selected={squadFilter === t.id}
+              onPress={() => {
+                haptics.select();
+                setSquadFilter(t.id);
+                setPlayerFilter(null);
+                setContentFilter([]);
+                setPicker(null);
+              }}
+            />
+          ))}
+          <PickRow
+            label="Tous les effectifs"
+            selected={squadFilter === null}
+            onPress={() => {
+              haptics.select();
+              setSquadFilter(null);
+              setPlayerFilter(null);
+              setContentFilter([]);
+              setPicker(null);
+            }}
+          />
+        </View>
+      </Sheet>
+
       <Sheet
         visible={picker === 'player'}
         onClose={() => setPicker(null)}

@@ -50,9 +50,11 @@ function getBlocStyle(bloc?: string | null) {
 export default async function PublicProcedurePage({
   params,
 }: {
-  params: { code: string };
+  params: Promise<{ code: string }>;
 }) {
-  const { code } = params;
+  // Next 15+/16 : params est une Promise. Sans await, `code` valait undefined,
+  // la requête ne trouvait aucune ligne et tout lien affichait "Lien invalide".
+  const { code } = await params;
 
   const supabase = getSupabase();
   const { data, error } = await supabase

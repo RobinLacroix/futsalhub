@@ -71,7 +71,7 @@ function fileIcon(mime?: string | null): keyof typeof Ionicons.glyphMap {
 export default function ShareScreen() {
   const { theme } = useTheme();
   const c = theme.colors;
-  const { activeTeamId } = useActiveTeam();
+  const { activeTeamId, teams } = useActiveTeam();
 
   const [clubId, setClubId] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -269,6 +269,29 @@ export default function ShareScreen() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const shareItemToFeed = (item: SharedContent) => {
+    Alert.alert(
+      'Publier dans le fil',
+      `Publier « ${item.title} » dans le fil ${item.team_id === null ? 'de toutes les équipes' : "de l'équipe"} avec le lien vers le contenu ?`,
+      [
+        { text: 'Annuler', style: 'cancel' },
+        {
+          text: 'Publier',
+          onPress: async () => {
+            const r = await shareVideoToFeed(item.id);
+            if (r.success) {
+              haptics.success();
+              Alert.alert('Publié', 'Le contenu est dans le fil.');
+            } else {
+              haptics.error();
+              Alert.alert('Publication impossible', r.error ?? 'erreur inconnue');
+            }
+          },
+        },
+      ],
+    );
   };
 
   const removeContent = (item: SharedContent) => {
@@ -526,6 +549,7 @@ export default function ShareScreen() {
                   key={item.id}
                   item={item}
                   onDelete={() => removeContent(item)}
+                  onShare={() => shareItemToFeed(item)}
                   onEdit={() => {
                     setEditTarget(item);
                     setTitle(item.title);
@@ -725,7 +749,9 @@ export default function ShareScreen() {
       <ShareAnalyticsSheet
         visible={analyticsOpen}
         onClose={() => setAnalyticsOpen(false)}
-        rows={analyticsRows}
+        allRows={analyticsRows}
+        squads={teams.map((t) => ({ id: t.id, name: t.name }))}
+        defaultSquadId={activeTeamId}
         loading={analyticsLoading}
         error={analyticsError}
         onRetry={openAnalytics}
@@ -827,7 +853,7 @@ function FolderRow({
   );
 }
 
-function ContentCard({ item, onDelete, onEdit }: { item: SharedContent; onDelete: () => void; onEdit: () => void }) {
+function ContentCard({ item, onDelete, onEdit, onShare }: { item: SharedContent; onDelete: () => void; onEdit: () => void; onShare: () => void }) {
   const { theme } = useTheme();
   const c = theme.colors;
   const [opening, setOpening] = useState(false);
@@ -913,6 +939,7 @@ function ContentCard({ item, onDelete, onEdit }: { item: SharedContent; onDelete
             loading={opening}
             onPress={open}
           />
+          <IconButton icon="paper-plane-outline" label={`Publier ${item.title} dans le fil`} onPress={onShare} size="sm" />
           <IconButton icon="pencil-outline" label={`Modifier ${item.title}`} onPress={onEdit} size="sm" />
           <IconButton icon="trash-outline" label={`Supprimer ${item.title}`} onPress={onDelete} variant="destructive" size="sm" />
         </View>

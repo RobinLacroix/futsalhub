@@ -51,6 +51,18 @@ export interface PlayerEvent {
 
 export type PlayerStatus = 'present' | 'late' | 'absent' | 'injured';
 
+// Tranche de retard déclarée par le joueur lui-même (set_my_training_attendance).
+export type LateDelay = '0-5' | '5-15' | '15+';
+
+export const LATE_DELAY_OPTIONS: { value: LateDelay; label: string }[] = [
+  { value: '0-5', label: '0 à 5 min' },
+  { value: '5-15', label: '5 à 15 min' },
+  { value: '15+', label: '15 min et +' },
+];
+
+export const lateDelayLabel = (v?: string | null): string | null =>
+  LATE_DELAY_OPTIONS.find((o) => o.value === v)?.label ?? null;
+
 // ─── Douleurs (body-map) ─────────────────────────────────────────────────────
 export interface PainReportZone {
   zone: string;
@@ -125,6 +137,8 @@ export interface Training {
   attendance_excused?: Record<string, boolean>;
   /** Motif saisi par le joueur quand il se déclare absent lui-même. Absence de clé = pas de motif (marqué par le coach, ou statut non-absent). */
   attendance_reason?: Record<string, string>;
+  /** Tranche de retard saisie par le joueur quand il se déclare en retard lui-même. Absence de clé = pas de tranche (marqué par le coach, ou statut non-retard). */
+  attendance_late_delay?: Record<string, LateDelay>;
   /** Joueurs convoqués pour cette séance (ceux qui voient la séance dans leur calendrier). */
   convoked_players?: { id: string }[];
   team_id?: string;
@@ -258,6 +272,9 @@ export interface MatchEvent {
   player_id?: string | null;
   players_on_field?: string[];
   goal_type?: GoalType | null;
+  /** Position du tir, de 0 à 1. Convention : `lib/shotLocation.ts`. */
+  location_x?: number | null;
+  location_y?: number | null;
   created_at?: string;
 }
 

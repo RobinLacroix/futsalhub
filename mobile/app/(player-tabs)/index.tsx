@@ -40,7 +40,7 @@ import {
   type MyConvolutionRow,
   type MyUpcomingMatchRow,
 } from '../../lib/services/playerConvocations';
-import type { PlayerStatus } from '../../types';
+import { LATE_DELAY_OPTIONS, type PlayerStatus, type LateDelay } from '../../types';
 
 /**
  * Délai avant la séance au-delà duquel la réponse est refusée côté RPC — différencié par
@@ -80,6 +80,7 @@ export default function PlayerConvocationsScreen() {
   const [emptyHint, setEmptyHint] = useState<'no_player' | 'no_team' | 'no_upcoming' | null>(null);
   const [absenceDraftId, setAbsenceDraftId] = useState<string | null>(null);
   const [absenceReason, setAbsenceReason] = useState('');
+  const [lateDraftId, setLateDraftId] = useState<string | null>(null);
 
   const items = useMemo(
     () =>
@@ -125,10 +126,10 @@ export default function PlayerConvocationsScreen() {
     load();
   }, [load]);
 
-  const handleSetAttendance = useCallback(async (trainingId: string, status: PlayerStatus, reason?: string) => {
+  const handleSetAttendance = useCallback(async (trainingId: string, status: PlayerStatus, reason?: string, lateDelay?: string) => {
     setUpdatingId(trainingId);
     setError(null);
-    const result = await setMyTrainingAttendance(trainingId, status, reason);
+    const result = await setMyTrainingAttendance(trainingId, status, reason, lateDelay);
     setUpdatingId(null);
     if (result.ok) {
       setConvocations((prev) =>
@@ -146,6 +147,8 @@ export default function PlayerConvocationsScreen() {
       );
     } else if (result.error === 'reason_required') {
       setError('Indique un motif pour te déclarer absent.');
+    } else if (result.error === 'late_delay_required') {
+      setError('Indique la durée de ton retard pour te déclarer en retard.');
     } else {
       setError(result.error ?? 'Erreur');
     }
@@ -156,6 +159,18 @@ export default function PlayerConvocationsScreen() {
     setAbsenceReason('');
     setAbsenceDraftId(trainingId);
   }, []);
+
+  /** Se déclarer en retard exige une tranche de durée : on ouvre la feuille au lieu d'appeler direct. */
+  const requestLate = useCallback((trainingId: string) => {
+    setLateDraftId(trainingId);
+  }, []);
+
+  const confirmLate = useCallback((lateDelay: LateDelay) => {
+    if (!lateDraftId) return;
+    const trainingId = lateDraftId;
+    setLateDraftId(null);
+    handleSetAttendance(trainingId, 'late', undefined, lateDelay);
+  }, [lateDraftId, handleSetAttendance]);
 
   const confirmAbsence = useCallback(() => {
     const trimmed = absenceReason.trim();
@@ -264,12 +279,30 @@ export default function PlayerConvocationsScreen() {
               updating={updatingId === item.data.training_id}
               onSetAttendance={handleSetAttendance}
               onRequestAbsence={requestAbsence}
+              onRequestLate={requestLate}
               onOpenQuestionnaire={openQuestionnaire}
             />
           )
         }
         ItemSeparatorComponent={() => <View style={s.separator} />}
       />
+
+      <Sheet
+        visible={!!lateDraftId}
+        onClose={() => setLateDraftId(null)}
+        title="Durée du retard"
+        subtitle="Obligatoire pour te déclarer en retard."
+      >
+        {LATE_DELAY_OPTIONS.map((opt) => (
+          <Button
+            key={opt.value}
+            label={opt.label}
+            variant="secondary"
+            onPress={() => confirmLate(opt.value)}
+            block
+          />
+        ))}
+      </Sheet>
 
       <Sheet
         visible={!!absenceDraftId}
@@ -304,12 +337,14 @@ function TrainingItem({
   updating,
   onSetAttendance,
   onRequestAbsence,
+  onRequestLate,
   onOpenQuestionnaire,
 }: {
   c: MyConvolutionRow;
   updating: boolean;
   onSetAttendance: (id: string, s: PlayerStatus) => void;
   onRequestAbsence: (trainingId: string) => void;
+  onRequestLate: (trainingId: string) => void;
   onOpenQuestionnaire: (token: string) => void;
 }) {
   const s = useStyles();
@@ -360,7 +395,11 @@ function TrainingItem({
           <AttendancePicker
             value={(c.my_status as PlayerStatus) ?? null}
             onChange={(status) =>
-              status === 'absent' ? onRequestAbsence(c.training_id) : onSetAttendance(c.training_id, status)
+              status === 'absent'
+                ? onRequestAbsence(c.training_id)
+                : status === 'late'
+                  ? onRequestLate(c.training_id)
+                  : onSetAttendance(c.training_id, status)
             }
             playerName="Ma présence"
             loading={updating}

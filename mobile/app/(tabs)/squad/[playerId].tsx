@@ -17,7 +17,7 @@ import {
   type MatchTypeFilter,
   type PlayerRadarResult,
 } from '../../../lib/services/players';
-import { getTrainingsByTeam } from '../../../lib/services/trainings';
+import { getPlayerTrainingCalendar } from '../../../lib/services/trainings';
 import { getMatchesByTeam } from '../../../lib/services/matches';
 import { getMatchPlayerRatingsBulk, getCoachNotesForMatches } from '../../../lib/services/matchRatings';
 import { getPlayerFeedbackHistory, type PlayerFeedbackRow } from '../../../lib/services/feedback';
@@ -119,19 +119,16 @@ export default function PlayerDetailScreen() {
       setPlayerTeams(teamsData ?? []);
       setInitialEvents((eventsRes.data ?? []) as PlayerEvent[]);
       if (!playerData) { setError('Joueur introuvable'); return; }
-      if (activeTeamId) {
-        const trainings = await getTrainingsByTeam(activeTeamId, activeSeason);
-        const sorted = [...(trainings ?? [])].sort(
-          (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
-        );
-        setAllSessions(
-          sorted.map(t => ({
-            date: t.date,
-            status: (t.attendance?.[playerId] ?? 'not_recorded') as TrainingSession['status'],
-            excused: t.attendance_excused?.[playerId],
-          }))
-        );
-      }
+      const trainings = await getPlayerTrainingCalendar(playerId, activeSeason).catch(() => []);
+      setAllSessions(
+        trainings.map((t) => ({
+          date: t.date,
+          status: t.status as TrainingSession['status'],
+          excused: t.excused,
+          isOtherTeam: t.isOtherTeam,
+          isConvoked: t.isConvoked,
+        }))
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur');
     } finally {

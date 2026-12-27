@@ -106,16 +106,19 @@ export async function getMyPlayerTeamIds(): Promise<string[]> {
  * Met à jour la présence du joueur connecté pour un entraînement (présent / absent / en retard / blessé).
  * `reason` est obligatoire côté RPC pour le statut 'absent' (le joueur doit motiver son
  * absence ; une absence notée par le coach passe par un autre chemin, sans cette contrainte).
+ * `lateDelay` ('0-5' | '5-15' | '15+') est obligatoire côté RPC pour le statut 'late', même logique.
  */
 export async function setMyTrainingAttendance(
   trainingId: string,
   status: 'present' | 'absent' | 'late' | 'injured',
-  reason?: string
+  reason?: string,
+  lateDelay?: string
 ): Promise<{ ok: boolean; error?: string }> {
   const { data, error } = await supabase.rpc('set_my_training_attendance', {
     p_training_id: trainingId,
     p_status: status,
     p_reason: reason ?? null,
+    p_late_delay: lateDelay ?? null,
   });
   if (error) return { ok: false, error: error.message };
   const result = data as { ok?: boolean; error?: string } | null;

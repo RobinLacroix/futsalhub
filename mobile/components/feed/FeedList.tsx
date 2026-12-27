@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { View, FlatList, RefreshControl, Linking } from 'react-native';
+import { View, FlatList, RefreshControl } from 'react-native';
 import { useRouter } from 'expo-router';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { fr } from 'date-fns/locale';
@@ -8,6 +8,7 @@ import { useTheme, makeStyles } from '../../contexts/ThemeContext';
 import { Text, Card, Badge, Button, IconButton, EmptyState, SkeletonList } from '../ui';
 import { getTeamFeed } from '../../lib/services/teamFeed';
 import { postTypeEmoji, linkButtonLabel } from './postType';
+import { openFeedLink, type FeedViewer } from './openFeedLink';
 import type { TeamFeedPost } from '../../types';
 
 const relativePostDate = (iso: string) =>
@@ -23,12 +24,15 @@ export function FeedList({
   onOpenPost,
   onCompose,
   calendarPath,
+  viewer,
 }: {
   teamId: string | null;
   onOpenPost: (postId: string) => void;
   onCompose?: () => void;
   /** Route calendrier du rôle courant : un post 'planning' y renvoie toujours, quel que soit son link_url stocké (coach et joueur n'ont pas le même calendrier). */
   calendarPath: string;
+  /** Sert à retrouver un contenu partagé (fichier) : le coach le lit par équipe, le joueur via get_my_shared_content. */
+  viewer: FeedViewer;
 }) {
   const s = useStyles();
   const { theme } = useTheme();
@@ -55,10 +59,9 @@ export function FeedList({
 
   const onRefresh = useCallback(() => { setRefreshing(true); load(); }, [load]);
 
-  const openLink = useCallback((url: string) => {
-    if (url.startsWith('/')) router.push(url as never);
-    else void Linking.openURL(url);
-  }, [router]);
+  const openLink = useCallback((url: string, postTeamId: string) => {
+    openFeedLink(url, { push: router.push, viewer, teamId: postTeamId });
+  }, [router, viewer]);
 
   if (loading && posts.length === 0) {
     return (
@@ -126,14 +129,14 @@ export function FeedList({
               {isPlanning ? (
                 <Button
                   label={linkButtonLabel(item.post_type)}
-                  onPress={() => openLink(calendarPath)}
+                  onPress={() => openLink(calendarPath, item.team_id)}
                   variant="secondary"
                   size="sm"
                 />
               ) : item.link_url ? (
                 <Button
-                  label={linkButtonLabel(item.post_type)}
-                  onPress={() => openLink(item.link_url!)}
+                  label={linkButtonLabel(item.post_type, item.link_url)}
+                  onPress={() => openLink(item.link_url!, item.team_id)}
                   variant="secondary"
                   size="sm"
                 />

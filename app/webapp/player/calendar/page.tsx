@@ -15,6 +15,7 @@ import {
 } from '@/lib/services/playerConvocationsService';
 import { useTheme } from '../../contexts/ThemeContext';
 import type { ThemeColors } from '@/lib/design/tokens';
+import { LATE_DELAY_OPTIONS } from '@/types';
 
 // ─── Palette dérivée du thème actif (voir lib/design/tokens.ts) ───────────────
 
@@ -118,10 +119,10 @@ export default function PlayerCalendarPage() {
 
   const handleRefresh = () => { setRefreshing(true); load(true); };
 
-  const handleSetAttendance = async (trainingId: string, status: AttendanceStatus, reason?: string) => {
+  const handleSetAttendance = async (trainingId: string, status: AttendanceStatus, reason?: string, lateDelay?: string) => {
     setUpdatingId(trainingId);
     setError(null);
-    const result = await setMyTrainingAttendance(trainingId, status, reason);
+    const result = await setMyTrainingAttendance(trainingId, status, reason, lateDelay);
     setUpdatingId(null);
     if (result.ok) {
       setTrainings(prev => prev.map(c => c.training_id === trainingId ? { ...c, my_status: status } : c));
@@ -133,6 +134,8 @@ export default function PlayerCalendarPage() {
         : `Trop tard pour répondre : ferme ${formatNotice(minutes)} avant la séance.`);
     } else if (result.error === 'reason_required') {
       setError('Indique un motif pour te déclarer absent.');
+    } else if (result.error === 'late_delay_required') {
+      setError('Indique la durée de ton retard pour te déclarer en retard.');
     } else {
       setError(result.error ?? 'Erreur');
     }
@@ -267,13 +270,14 @@ function MatchCard({ m }: { m: MyUpcomingMatchRow }) {
 function TrainingCard({ c, isUpdating, onSetAttendance }: {
   c: MyConvolutionRow;
   isUpdating: boolean;
-  onSetAttendance: (id: string, s: AttendanceStatus, reason?: string) => void;
+  onSetAttendance: (id: string, s: AttendanceStatus, reason?: string, lateDelay?: string) => void;
 }) {
   const { theme } = useTheme();
   const T = paletteFrom(theme.colors);
   const ATTENDANCE = attendanceOptions(T);
   const [absenceOpen, setAbsenceOpen] = useState(false);
   const [reason, setReason] = useState('');
+  const [lateOpen, setLateOpen] = useState(false);
   const date   = c.training_date ? parseISO(c.training_date) : new Date();
   const status = (c.my_status as AttendanceStatus) || null;
   const other  = !!c.is_other_team;
@@ -335,10 +339,17 @@ function TrainingCard({ c, isUpdating, onSetAttendance }: {
                     onClick={() => {
                       if (btn.status === 'absent') {
                         setReason('');
+                        setLateOpen(false);
                         setAbsenceOpen(true);
                         return;
                       }
+                      if (btn.status === 'late') {
+                        setAbsenceOpen(false);
+                        setLateOpen(true);
+                        return;
+                      }
                       setAbsenceOpen(false);
+                      setLateOpen(false);
                       onSetAttendance(c.training_id, btn.status);
                     }}
                     disabled={disabled}
@@ -366,6 +377,41 @@ function TrainingCard({ c, isUpdating, onSetAttendance }: {
               <p style={{ fontSize: 11, color: T.textFaint, margin: '6px 0 0' }}>
                 Se déclarer absent ferme {formatNotice(c.absence_notice_minutes)} avant la séance.
               </p>
+            )}
+            {lateOpen && (
+              <div style={{ marginTop: 10, padding: 10, borderRadius: 8, background: T.amberBg, border: `1px solid ${T.amber}33` }}>
+                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: T.amber, marginBottom: 6 }}>
+                  Durée du retard (obligatoire)
+                </label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {LATE_DELAY_OPTIONS.map(opt => (
+                    <button
+                      key={opt.value}
+                      onClick={() => {
+                        setLateOpen(false);
+                        onSetAttendance(c.training_id, 'late', undefined, opt.value);
+                      }}
+                      disabled={isUpdating}
+                      style={{
+                        padding: '7px 12px', borderRadius: 8, cursor: isUpdating ? 'default' : 'pointer',
+                        fontSize: 12, fontWeight: 700,
+                        border: `1.5px solid ${T.amber}`, background: T.cardBg, color: T.amber,
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                  <button
+                    onClick={() => setLateOpen(false)}
+                    style={{
+                      padding: '7px 12px', borderRadius: 8, border: `1px solid ${T.border}`,
+                      background: 'transparent', color: T.textMuted, fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                    }}
+                  >
+                    Annuler
+                  </button>
+                </div>
+              </div>
             )}
             {absenceOpen && (
               <div style={{ marginTop: 10, padding: 10, borderRadius: 8, background: T.redBg, border: `1px solid ${T.red}33` }}>

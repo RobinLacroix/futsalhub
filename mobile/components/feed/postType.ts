@@ -11,5 +11,9 @@ export const postTypeEmoji = (type: TeamFeedPostType): string | null => {
   }
 };
 
-export const linkButtonLabel = (type: TeamFeedPostType): string =>
-  type === 'video' ? 'Voir la vidéo' : 'Voir';
+export const linkButtonLabel = (type: TeamFeedPostType, linkUrl?: string | null): string => {
+  if (type !== 'video') return 'Voir';
+  if (linkUrl?.startsWith('shared-content:')) return 'Ouvrir le fichier';
+  if (linkUrl && !/youtube\.com|youtu\.be/.test(linkUrl)) return 'Ouvrir le lien';
+  return 'Voir la vidéo';
+};

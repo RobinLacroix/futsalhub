@@ -57,6 +57,7 @@ import { OtherTeamPlayersModal } from './OtherTeamPlayersModal';
 import { TONE_COLORS } from '../performance/theme';
 import { useAvailability } from '../../hooks/useAvailability';
 import { needsConvocationWarning } from '@/lib/availability';
+import { lateDelayLabel } from '@/types';
 
 // ─── Design tokens (dérivés du thème, voir lib/design/tokens.ts) ─────────────
 function useT() {
@@ -507,6 +508,11 @@ export default function CalendarPage() {
   // Lecture seule ici : le coach ne le saisit jamais, il ne fait que le consulter.
   const trainingAttendanceReasons = useMemo(
     () => ((editingEvent as any)?.attendance_reason || {}) as Record<string, string>,
+    [editingEvent]
+  );
+  // Tranche de retard saisie par le joueur quand il se déclare en retard lui-même. Lecture seule.
+  const trainingLateDelays = useMemo(
+    () => ((editingEvent as any)?.attendance_late_delay || {}) as Record<string, string>,
     [editingEvent]
   );
   const trainingAttendanceCounts = useMemo(() => {
@@ -2866,6 +2872,11 @@ export default function CalendarPage() {
                             <span className="text-sm text-gray-900">
                               {player.first_name} {player.last_name}
                             </span>
+                            {formPlayers[player.id]?.status === 'late' && lateDelayLabel(trainingLateDelays[player.id]) && (
+                              <p className="text-xs text-amber-600 mt-0.5">
+                                Retard : {lateDelayLabel(trainingLateDelays[player.id])}
+                              </p>
+                            )}
                             {formPlayers[player.id]?.status === 'absent' && trainingAttendanceReasons[player.id] && (
                               <p
                                 className="text-xs text-red-600 mt-0.5 truncate"
@@ -2952,6 +2963,11 @@ export default function CalendarPage() {
                         >
                           <div className="flex-1 min-w-0">
                             <span className="text-sm text-gray-900">{getPlayerDisplayName(playerId)}</span>
+                            {(trainingPlayersFormData as Record<string, { status: PlayerStatus }> | undefined)?.[playerId]?.status === 'late' && lateDelayLabel(trainingLateDelays[playerId]) && (
+                              <p className="text-xs text-amber-600 mt-0.5">
+                                Retard : {lateDelayLabel(trainingLateDelays[playerId])}
+                              </p>
+                            )}
                             {(trainingPlayersFormData as Record<string, { status: PlayerStatus }> | undefined)?.[playerId]?.status === 'absent' && trainingAttendanceReasons[playerId] && (
                               <p
                                 className="text-xs text-red-600 mt-0.5 truncate"

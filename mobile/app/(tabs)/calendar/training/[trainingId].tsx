@@ -45,7 +45,7 @@ import { AttendancePicker } from '../../../../components/training/AttendancePick
 import { attendanceSortRank } from '../../../../components/training/attendance';
 import { InvitePlayersSheet } from '../../../../components/match/InvitePlayersSheet';
 import { TrainingFeedbackResponsesSheet } from '../../../../components/training/TrainingFeedbackResponsesSheet';
-import type { Training, Player, PlayerStatus } from '../../../../types';
+import { lateDelayLabel, type Training, type Player, type PlayerStatus } from '../../../../types';
 
 type SquadFilter = 'all' | 'outfield';
 
@@ -72,6 +72,7 @@ export default function TrainingDetailScreen() {
   const [attendance, setAttendance] = useState<Record<string, PlayerStatus>>({});
   const [attendanceExcused, setAttendanceExcused] = useState<Record<string, boolean>>({});
   const [attendanceReason, setAttendanceReason] = useState<Record<string, string>>({});
+  const [attendanceLateDelay, setAttendanceLateDelay] = useState<Record<string, string>>({});
   const [convoked, setConvoked] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -104,6 +105,7 @@ export default function TrainingDetailScreen() {
       setAttendance(t.attendance ?? {});
       setAttendanceExcused(t.attendance_excused ?? {});
       setAttendanceReason(t.attendance_reason ?? {});
+      setAttendanceLateDelay(t.attendance_late_delay ?? {});
       // Séance historique sans liste de convoqués : tout le groupe est réputé convoqué.
       const saved = t.convoked_players?.map((x) => x.id) ?? [];
       setConvoked(
@@ -647,6 +649,11 @@ export default function TrainingDetailScreen() {
                           onExcusedChange={(v) => setAttendanceExcused((prev) => ({ ...prev, [p.id]: v }))}
                         />
                       )}
+                      {isConv && attendance[p.id] === 'late' && lateDelayLabel(attendanceLateDelay[p.id]) && (
+                        <Text variant="caption" tone="tertiary">
+                          Retard : {lateDelayLabel(attendanceLateDelay[p.id])}
+                        </Text>
+                      )}
                       {isConv && attendance[p.id] === 'absent' && attendanceReason[p.id] && (
                         <Text variant="caption" tone="tertiary">
                           Motif : {attendanceReason[p.id]}
@@ -714,6 +721,11 @@ export default function TrainingDetailScreen() {
                     excused={!!attendanceExcused[playerId]}
                     onExcusedChange={(v) => setAttendanceExcused((prev) => ({ ...prev, [playerId]: v }))}
                   />
+                  {attendance[playerId] === 'late' && lateDelayLabel(attendanceLateDelay[playerId]) && (
+                    <Text variant="caption" tone="tertiary">
+                      Retard : {lateDelayLabel(attendanceLateDelay[playerId])}
+                    </Text>
+                  )}
                   {attendance[playerId] === 'absent' && attendanceReason[playerId] && (
                     <Text variant="caption" tone="tertiary">
                       Motif : {attendanceReason[playerId]}

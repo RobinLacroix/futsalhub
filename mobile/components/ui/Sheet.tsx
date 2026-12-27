@@ -15,7 +15,16 @@
  */
 
 import React, { useEffect } from 'react';
-import { View, Modal, Pressable, ScrollView, StyleSheet, DimensionValue } from 'react-native';
+import {
+  View,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  DimensionValue,
+  KeyboardAvoidingView,
+  Platform,
+} from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   useSharedValue,
@@ -99,7 +108,10 @@ export function Sheet({
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <View style={styles.root}>
+      <KeyboardAvoidingView
+        style={styles.root}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
         <Pressable
           style={[styles.backdrop, { backgroundColor: c.overlay }]}
           onPress={onClose}
@@ -163,6 +175,7 @@ export function Sheet({
             {scrollable ? (
               <ScrollView
                 showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
                 contentContainerStyle={{ paddingBottom: theme.space.lg }}
               >
                 {body}
@@ -172,7 +185,7 @@ export function Sheet({
             )}
           </Animated.View>
         </GestureDetector>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

@@ -18,6 +18,7 @@ export default function CoachPostDetailScreen() {
       isStaff={canEditActiveTeam}
       onPostDeleted={() => router.back()}
       calendarPath="/(tabs)/calendar"
+      viewer="staff"
     />
   );
 }

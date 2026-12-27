@@ -22,6 +22,29 @@ export const trainingsService = {
   },
 
   /**
+   * Calendrier de présence d'un joueur : séances de ses équipes + séances d'autres équipes
+   * où il est convoqué (RPC self/staff-scopée, la RLS bloque la lecture directe).
+   */
+  async getPlayerTrainingCalendar(
+    playerId: string,
+    season?: string
+  ): Promise<{ date: string; status: PlayerStatus | 'not_recorded'; excused?: boolean; teamName: string | null; isOtherTeam: boolean; isConvoked: boolean }[]> {
+    const { data, error } = await supabase.rpc('get_player_training_calendar', {
+      p_player_id: playerId,
+      p_season: season ?? null,
+    });
+    if (error) throw error;
+    return (data ?? []).map((r: any) => ({
+      date: String(r.training_date),
+      status: r.status,
+      excused: r.excused ?? undefined,
+      teamName: r.team_name ?? null,
+      isOtherTeam: !!r.is_other_team,
+    isConvoked: !!r.is_convoked,
+    }));
+  },
+
+  /**
    * Récupère un entraînement par son ID
    */
   async getTrainingById(trainingId: string): Promise<Training | null> {

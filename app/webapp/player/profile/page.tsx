@@ -23,7 +23,7 @@ import { matchRatingsService } from '@/lib/services/matchRatingsService';
 import { trainingsService } from '@/lib/services/trainingsService';
 import { playerEventsService } from '@/lib/services/playerEventsService';
 import { getPlayerPainReports, deleteMyPainReport, updateMyPainReport } from '@/lib/services/painReportsService';
-import { getPlayerTrainingFeedback, type PlayerTrainingFeedbackRow } from '@/lib/services/trainingFeedbackService';
+import { getMyFeedbackHistory, type PlayerTrainingFeedbackRow } from '@/lib/services/trainingFeedbackService';
 import { INTENSITY_COLORS, INTENSITY_LABELS, zoneLabel, toPayload } from '@/lib/painMap';
 import BodyMap, { type PainSelection } from '@/components/BodyMap';
 import type { PlayerEvent, PlayerEventType, PainReportGroup, PlayerStatus } from '@/types';
@@ -91,8 +91,10 @@ function fmtMonth(iso: string) {
   return new Date(iso).toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' });
 }
 
-function groupByMonth(sessions: { date: string; status: TrainingSessionStatus }[]) {
-  const map = new Map<string, { date: string; status: TrainingSessionStatus }[]>();
+type CalendarSession = { date: string; status: TrainingSessionStatus; isOtherTeam: boolean; isConvoked: boolean; teamName: string | null };
+
+function groupByMonth(sessions: CalendarSession[]) {
+  const map = new Map<string, CalendarSession[]>();
   for (const s of sessions) {
     const key = fmtMonth(s.date);
     if (!map.has(key)) map.set(key, []);
@@ -123,7 +125,7 @@ export default function PlayerProfilePage() {
   const [feedbackLoading, setFeedbackLoading] = useState(false);
   const [error,       setError]       = useState<string | null>(null);
 
-  const [allSessions, setAllSessions] = useState<{ date: string; status: TrainingSessionStatus }[]>([]);
+  const [allSessions, setAllSessions] = useState<CalendarSession[]>([]);
   const [ratingSeries, setRatingSeries] = useState<{ date: string; rating: number }[]>([]);
   const [events,       setEvents]       = useState<PlayerEvent[]>([]);
   const [eventsLoading, setEventsLoading] = useState(true);
@@ -138,16 +140,8 @@ export default function PlayerProfilePage() {
       const teamIds = await getMyPlayerTeamIds();
       const tid = teamIds[0] ?? null;
       setTeamId(tid);
-      if (tid) {
-        const trainings = await trainingsService.getTrainingsByTeam(tid, activeSeason);
-        const sorted = [...trainings].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-        setAllSessions(sorted.map(t => ({
-          date: typeof t.date === 'string' ? t.date : (t.date as Date).toISOString(),
-          status: ((t.attendance as Record<string, PlayerStatus>)?.[player.id] ?? 'not_recorded') as TrainingSessionStatus,
-        })));
-      } else {
-        setAllSessions([]);
-      }
+      const sessions = await trainingsService.getPlayerTrainingCalendar(player.id, activeSeason).catch(() => []);
+      setAllSessions(sessions.map(t => ({ date: t.date, status: t.status as TrainingSessionStatus, isOtherTeam: t.isOtherTeam, isConvoked: t.isConvoked, teamName: t.teamName })));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur au chargement');
     } finally {
@@ -160,7 +154,7 @@ export default function PlayerProfilePage() {
     if (!player?.id) return;
     setFeedbackLoading(true);
     try {
-      const rows = await getPlayerTrainingFeedback(player.id);
+      const rows = await getMyFeedbackHistory();
       setFeedback(rows.slice().reverse().slice(0, 10)); // last 10, most recent first
     } catch { setFeedback([]); }
     finally { setFeedbackLoading(false); }
@@ -294,12 +288,14 @@ export default function PlayerProfilePage() {
 
   const initials = `${player.first_name?.[0] ?? ''}${player.last_name?.[0] ?? ''}`.toUpperCase();
 
-  const attTotal    = allSessions.length;
-  const attRecorded = allSessions.filter(s => s.status !== 'not_recorded').length;
-  const attPresent  = allSessions.filter(s => s.status === 'present').length;
-  const attLate     = allSessions.filter(s => s.status === 'late').length;
-  const attAbsent   = allSessions.filter(s => s.status === 'absent').length;
-  const attInjured  = allSessions.filter(s => s.status === 'injured').length;
+  // Assiduité = séances passées où le joueur est convoqué, toutes équipes confondues.
+  const countedSessions = allSessions.filter(s => s.isConvoked && new Date(s.date).getTime() < Date.now());
+  const attTotal    = countedSessions.length;
+  const attRecorded = attTotal;
+  const attPresent  = countedSessions.filter(s => s.status === 'present').length;
+  const attLate     = countedSessions.filter(s => s.status === 'late').length;
+  const attAbsent   = countedSessions.filter(s => s.status === 'absent').length;
+  const attInjured  = countedSessions.filter(s => s.status === 'injured').length;
   const attPct      = attRecorded > 0 ? Math.round(((attPresent + attLate) / attRecorded) * 100) : 0;
   const monthGroups = groupByMonth(allSessions);
 
@@ -453,7 +449,7 @@ export default function PlayerProfilePage() {
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {feedback.map(row => (
-                <FeedbackRow key={row.training_id} row={row} />
+                <FeedbackRow key={row.training_id ?? row.match_id ?? row.date} row={row} />
               ))}
             </div>
           )}
@@ -495,7 +491,7 @@ export default function PlayerProfilePage() {
                       <p style={{ fontSize: 10, fontWeight: 700, color: T.textFaint, textAlign: 'center', margin: '0 0 4px' }}>{group.month}</p>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3, maxWidth: 84 }}>
                         {group.items.map((s, i) => (
-                          <div key={i} title={`${format(parseISO(s.date), 'd MMM', { locale: fr })} — ${s.status}`} style={{ width: 16, height: 16, borderRadius: 3, background: sessionColor(s.status) }} />
+                          <div key={i} title={`${format(parseISO(s.date), 'd MMM', { locale: fr })} — ${s.status}${s.isOtherTeam && s.teamName ? ` (${s.teamName})` : ''}`} style={{ width: 16, height: 16, borderRadius: 3, background: sessionColor(s.status), boxShadow: s.isOtherTeam ? 'inset 0 0 0 1.5px rgba(30,41,59,0.55)' : undefined }} />
                         ))}
                       </div>
                     </div>

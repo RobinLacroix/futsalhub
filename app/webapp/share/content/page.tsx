@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useActiveTeam } from '../../hooks/useActiveTeam';
 import type { SharedContent, SharedFolder } from '@/types';
 import { sharedContentService, clubsService, type ContentAnalyticsRow } from '@/lib/services';
+import { rowInSquad } from '@/lib/services/sharedContentService';
 import { LedMediaButton } from '@/components/led/LedMediaButton';
 import {
   BarChart2, BookOpen, CheckCircle2, ChevronDown, ChevronRight, ChevronUp,
@@ -74,7 +75,7 @@ interface ContentStat {
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function ShareContentPage() {
-  const { activeTeamId } = useActiveTeam();
+  const { activeTeamId, teams } = useActiveTeam();
 
   const [clubId,  setClubId]  = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -121,7 +122,9 @@ export default function ShareContentPage() {
 
   // Analytics
   const [pageView,          setPageView]          = useState<PageView>('library');
-  const [analyticsRows,     setAnalyticsRows]     = useState<ContentAnalyticsRow[]>([]);
+  const [analyticsAllRows,  setAnalyticsRows]     = useState<ContentAnalyticsRow[]>([]);
+  // Effectif de rattachement des joueurs : null = somme de tous les effectifs.
+  const [squadFilter,       setSquadFilter]       = useState<string | null>(null);
   const [analyticsLoading,  setAnalyticsLoading]  = useState(false);
   const [analyticsError,    setAnalyticsError]    = useState<string | null>(null);
   const [expandedContentId, setExpandedContentId] = useState<string | null>(null);
@@ -208,6 +211,14 @@ export default function ShareContentPage() {
   useEffect(() => {
     if (pageView === 'analytics') loadAnalytics();
   }, [pageView, loadAnalytics]);
+
+  // Par défaut : l'équipe active (et on y revient si elle change).
+  useEffect(() => { setSquadFilter(activeTeamId || null); setFilterPlayer(null); setFilterContent([]); }, [activeTeamId]);
+
+  const analyticsRows = useMemo(
+    () => analyticsAllRows.filter(r => rowInSquad(r, squadFilter)),
+    [analyticsAllRows, squadFilter],
+  );
 
   const analyticsPlayers = useMemo(() => {
     const map = new Map<string, string>();
@@ -569,7 +580,7 @@ export default function ShareContentPage() {
               <div style={{ padding: '10px 14px', borderRadius: 8, background: T.redBg, border: '1px solid #fca5a5', marginBottom: 16 }}>
                 <p style={{ fontSize: 12, color: T.red, margin: 0 }}>{analyticsError}</p>
               </div>
-            ) : analyticsRows.length === 0 ? (
+            ) : analyticsAllRows.length === 0 ? (
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: 220, textAlign: 'center' }}>
                 <BarChart2 size={38} color={T.textFaint} style={{ marginBottom: 14 }} />
                 <p style={{ fontSize: 15, fontWeight: 700, color: T.text, margin: 0, marginBottom: 5 }}>Aucune ressource publiée</p>
@@ -586,6 +597,18 @@ export default function ShareContentPage() {
                       </button>
                     ))}
                   </div>
+
+                  {teams.length > 1 && (
+                    <select
+                      value={squadFilter ?? ''}
+                      onChange={e => { setSquadFilter(e.target.value || null); setFilterPlayer(null); setFilterContent([]); }}
+                      aria-label="Effectif de rattachement des joueurs"
+                      style={{ padding: '6px 10px', borderRadius: 8, border: `1px solid ${squadFilter !== activeTeamId ? T.navy : T.border}`, background: squadFilter !== activeTeamId ? T.navyLight : T.cardBg, fontSize: 12, color: squadFilter !== activeTeamId ? T.navy : T.textMuted, cursor: 'pointer', outline: 'none', fontWeight: squadFilter !== activeTeamId ? 700 : 400 }}
+                    >
+                      {teams.map(t => <option key={t.id} value={t.id}>{t.id === activeTeamId ? `${t.name} (équipe active)` : t.name}</option>)}
+                      <option value="">Tous les effectifs</option>
+                    </select>
+                  )}
 
                   <select value={filterPlayer ?? ''} onChange={e => setFilterPlayer(e.target.value || null)} style={{ padding: '6px 10px', borderRadius: 8, border: `1px solid ${filterPlayer ? T.navy : T.border}`, background: filterPlayer ? T.navyLight : T.cardBg, fontSize: 12, color: filterPlayer ? T.navy : T.textMuted, cursor: 'pointer', outline: 'none', fontWeight: filterPlayer ? 700 : 400 }}>
                     <option value="">Tous les joueurs</option>

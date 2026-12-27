@@ -105,8 +105,10 @@ function ratingColor(rating: number): string {
   return '#DC2626';
 }
 
-function groupByMonth(sessions: { date: string; status: TrainingSessionStatus }[]) {
-  const map = new Map<string, { date: string; status: TrainingSessionStatus }[]>();
+type CalendarSession = { date: string; status: TrainingSessionStatus; isOtherTeam: boolean; isConvoked: boolean; teamName: string | null };
+
+function groupByMonth(sessions: CalendarSession[]) {
+  const map = new Map<string, CalendarSession[]>();
   for (const s of sessions) {
     const key = new Date(s.date).toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' });
     if (!map.has(key)) map.set(key, []);
@@ -215,7 +217,7 @@ export default function PlayerProfilePage() {
   const [associateTeamId, setAssociateTeamId] = useState<string>('');
 
   // All training sessions (ascending date) for the full-year calendar
-  const [allSessions, setAllSessions] = useState<{ date: string; status: TrainingSessionStatus }[]>([]);
+  const [allSessions, setAllSessions] = useState<CalendarSession[]>([]);
   const [events, setEvents] = useState<PlayerEvent[]>([]);
   const [painReports, setPainReports] = useState<PainReportGroup[]>([]);
   const [showEventForm, setShowEventForm] = useState(false);
@@ -287,21 +289,17 @@ export default function PlayerProfilePage() {
         setPlayer(playerData);
 
         const [trainingsData, eventsData] = await Promise.all([
-          trainingsService.getTrainingsByTeam(activeTeam.id, activeSeason),
+          trainingsService.getPlayerTrainingCalendar(playerId, activeSeason).catch((e) => {
+            console.error('Calendrier de présence indisponible:', e);
+            return [];
+          }),
           playerEventsService.getByPlayerId(playerId)
         ]);
 
         setEvents(eventsData);
 
-        // Sort ascending (oldest first) for the calendar view
-        const sortedAsc = [...(trainingsData || [])].sort(
-          (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
-        );
         setAllSessions(
-          sortedAsc.map(t => ({
-            date: typeof t.date === 'string' ? t.date : (t.date as Date).toISOString(),
-            status: ((t.attendance as Record<string, string>)?.[playerId] || 'not_recorded') as TrainingSessionStatus,
-          }))
+          trainingsData.map(t => ({ date: t.date, status: t.status as TrainingSessionStatus, isOtherTeam: t.isOtherTeam, isConvoked: t.isConvoked, teamName: t.teamName }))
         );
 
         try {
@@ -545,12 +543,14 @@ export default function PlayerProfilePage() {
   }));
 
   // Attendance from allSessions
-  const totalSessions = allSessions.length;
-  const recordedCount = allSessions.filter(s => s.status !== 'not_recorded').length;
-  const presentCount  = allSessions.filter(s => s.status === 'present').length;
-  const lateCount     = allSessions.filter(s => s.status === 'late').length;
-  const absentCount   = allSessions.filter(s => s.status === 'absent').length;
-  const injuredCount  = allSessions.filter(s => s.status === 'injured').length;
+  // Assiduité = séances passées où le joueur est convoqué, toutes équipes confondues.
+  const countedSessions = allSessions.filter(s => s.isConvoked && new Date(s.date).getTime() < Date.now());
+  const totalSessions = countedSessions.length;
+  const recordedCount = totalSessions;
+  const presentCount  = countedSessions.filter(s => s.status === 'present').length;
+  const lateCount     = countedSessions.filter(s => s.status === 'late').length;
+  const absentCount   = countedSessions.filter(s => s.status === 'absent').length;
+  const injuredCount  = countedSessions.filter(s => s.status === 'injured').length;
   const attendedCount = presentCount + lateCount;
   const attPct        = recordedCount > 0 ? Math.round((attendedCount / recordedCount) * 100) : 0;
   const monthGroups   = groupByMonth(allSessions);
@@ -893,8 +893,8 @@ export default function PlayerProfilePage() {
                         <div
                           key={i}
                           className="w-5 h-5 rounded-sm"
-                          style={{ background: SESSION_COLORS[s.status] }}
-                          title={`${new Date(s.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} — ${{
+                          style={{ background: SESSION_COLORS[s.status], boxShadow: s.isOtherTeam ? 'inset 0 0 0 1.5px rgba(30,41,59,0.55)' : undefined }}
+                          title={`${s.isOtherTeam && s.teamName ? `[${s.teamName}] ` : ''}${new Date(s.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} — ${{
                             present: 'Présent',
                             late: 'Retard',
                             absent: 'Absent',

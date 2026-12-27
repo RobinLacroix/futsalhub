@@ -18,6 +18,7 @@ export {
   submitTrainingFeedback,
   getFeedbackLinksForTraining,
   getPlayerTrainingFeedback,
+  getMyFeedbackHistory,
   getTeamFeedbackForLastSessions,
   getTrainingFeedbackResponses,
   getMatchMvpVotes

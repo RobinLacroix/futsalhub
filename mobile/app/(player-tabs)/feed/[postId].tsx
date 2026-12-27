@@ -16,6 +16,7 @@ export default function PlayerPostDetailScreen() {
       isStaff={false}
       onPostDeleted={() => router.back()}
       calendarPath="/(player-tabs)"
+      viewer="player"
     />
   );
 }
