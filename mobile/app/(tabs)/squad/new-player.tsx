@@ -8,6 +8,8 @@ import { useActiveTeam } from '../../../contexts/ActiveTeamContext';
 import { createPlayer } from '../../../lib/services/players';
 import { haptics } from '../../../lib/design/haptics';
 import { Card, Button, Field, Input, ChipGroup, EmptyState, type ChipOption } from '../../../components/ui';
+import { ClubTrainedField } from '../../../components/players/ClubTrainedField';
+import { isSeniorTeam } from '../../../lib/clubTraining';
 import { POSITIONS, STRONG_FOOT_OPTIONS } from '../../../components/players/positions';
 
 const POSITION_OPTIONS: readonly ChipOption<string>[] = POSITIONS.map((p) => ({
@@ -42,7 +44,7 @@ export default function NewPlayerScreen() {
   const router = useRouter();
   const { theme } = useTheme();
   const c = theme.colors;
-  const { activeTeamId } = useActiveTeam();
+  const { activeTeamId, activeTeam } = useActiveTeam();
 
   const [saving, setSaving] = useState(false);
   const [firstName, setFirstName] = useState('');
@@ -54,6 +56,7 @@ export default function NewPlayerScreen() {
   const [phone, setPhone] = useState('');
   const [parentName, setParentName] = useState('');
   const [parentPhone, setParentPhone] = useState('');
+  const [clubTrained, setClubTrained] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const numberError = useMemo(() => {
@@ -92,6 +95,7 @@ export default function NewPlayerScreen() {
         phone: phone.trim() || undefined,
         parent_name: parentName.trim() || undefined,
         parent_phone: parentPhone.trim() || undefined,
+        club_trained: clubTrained || undefined,
       });
       haptics.success();
       Alert.alert('Joueur ajouté', `${player.first_name} ${player.last_name} rejoint l'effectif.`, [
@@ -191,6 +195,9 @@ export default function NewPlayerScreen() {
             numeric
             containerStyle={styles.numberField}
           />
+          {isSeniorTeam(activeTeam) && (
+            <ClubTrainedField value={clubTrained} onChange={setClubTrained} />
+          )}
         </Card>
 
         <Card variant="raised" padding="lg" style={{ gap: theme.space.lg }}>

@@ -24,9 +24,11 @@ import { GoalsByTypeTrendChart } from './GoalsByTypeTrendChart';
 import { PlayingTimeTrendChart } from './PlayingTimeTrendChart';
 import { abbrevName, fmtTime, type PlayerStats } from './playerStats';
 import { useMatchAnalytics } from './useMatchAnalytics';
-import { buildPlayerStats, totalShots } from './aggregate';
+import { ClubTrainingSection } from './ClubTrainingSection';
+import { buildPlayerStats, parseMatchPlayers, totalShots } from './aggregate';
 import { useIsTablet } from '../../hooks/useIsTablet';
 import { buildLineupSegments } from '@/lib/matchRotations';
+import { isSeniorTeam } from '@/lib/clubTraining';
 import type { MatchEvent, Player } from '@/types';
 
 type IconType = typeof Flame;
@@ -242,7 +244,7 @@ export function AnalyticsView() {
   const c = theme.colors;
   const bp = fmPalette(theme.colors, theme.scheme);
   const series = c.chartSeries;
-  const { activeTeamId, activeTeam } = useActiveTeam();
+  const { activeTeamId, activeTeam, canEditActiveTeam } = useActiveTeam();
   const isTablet = useIsTablet();
   const router = useRouter();
 
@@ -267,6 +269,11 @@ export function AnalyticsView() {
   }, [matches, filterLoc, filterComp]);
 
   const filteredMatches = useMemo(() => matches.filter(m => filteredMatchIds.has(m.id)), [matches, filteredMatchIds]);
+
+  const sheetPlayerIds = useMemo(
+    () => Array.from(new Set(matches.flatMap(m => parseMatchPlayers(m).map(p => p.id).filter(Boolean)))),
+    [matches]
+  );
 
   const matchesWithEventCount = useMemo(
     () => [...matches].sort((a, b) => String(b.date).localeCompare(String(a.date))).map((m) => ({ ...m, eventCount: (eventsByMatch[m.id] ?? []).length })),
@@ -587,6 +594,13 @@ export function AnalyticsView() {
               <div style={{ paddingLeft: theme.space.lg, paddingRight: theme.space.lg }}>
                 <MatchMomentsView matches={matches} eventsByMatch={eventsByMatch} filteredMatchIds={filteredMatchIds} />
               </div>
+
+              {isSeniorTeam(activeTeam) && (
+                <>
+                  <SectionHeader label="Formation du club" />
+                  <ClubTrainingSection key={activeTeam.id} teamId={activeTeam.id} canEdit={canEditActiveTeam} matches={filteredMatches} eventsByMatch={eventsByMatch} sheetPlayerIds={sheetPlayerIds} />
+                </>
+              )}
 
               <ComboRankingTable allStats={allComboStats} playerById={playerByIdForRanking} />
 

@@ -11,6 +11,7 @@ import {
 import { useRouter } from 'expo-router';
 import { format, parse, isValid } from 'date-fns';
 import { fr } from 'date-fns/locale';
+import { ClubTrainingCount } from '../../../components/match/ClubTrainingCount';
 import { useActiveTeam } from '../../../contexts/ActiveTeamContext';
 import { useTheme } from '../../../contexts/ThemeContext';
 import {
@@ -401,6 +402,10 @@ export default function NewMatchScreen() {
                 icon="checkmark-done-outline"
                 onPress={convokeAll}
                 style={styles.selfStart}
+              />
+              <ClubTrainingCount
+                team={activeTeam}
+                playerIds={[...players.filter((p) => convoqued[p.id]).map((p) => p.id), ...invitedIds]}
               />
               <Card variant="flat" padding="none">
                 {sorted.map((p, i) => {

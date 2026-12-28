@@ -7,6 +7,8 @@ export interface Team {
   level: string;
   color: string;
   club_id?: string;
+  /** Nombre minimum de joueurs formés au club visé par feuille de match. NULL = pas d'objectif. */
+  club_trained_target?: number | null;
   /** Délai de prévenance (minutes) avant qu'un joueur ne puisse plus se déclarer absent lui-même. */
   absence_notice_minutes?: number;
   /** Délai de prévenance (minutes) avant qu'un joueur ne puisse plus se déclarer présent/en retard/blessé lui-même. */
@@ -27,6 +29,8 @@ export interface Player {
   phone?: string | null;
   parent_name?: string | null;
   parent_phone?: string | null;
+  /** Formé au club, coché par le staff. Absent tant que la migration 20261228120000 n'est pas appliquée. */
+  club_trained?: boolean;
   /**
    * Compte utilisateur relié à la fiche, `null` tant que le joueur n'a pas
    * saisi son code de liaison. La colonne revenait déjà des `select('*')`, elle

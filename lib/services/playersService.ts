@@ -202,6 +202,7 @@ export const playersService = {
         phone: playerData.phone?.trim() || null,
         parent_name: playerData.parent_name?.trim() || null,
         parent_phone: playerData.parent_phone?.trim() || null,
+        club_trained: playerData.club_trained, // undefined = colonne non envoyée
       })
       .select()
       .single();
@@ -294,6 +295,7 @@ export const playersService = {
         phone: playerData.phone?.trim() || null,
         parent_name: playerData.parent_name?.trim() || null,
         parent_phone: playerData.parent_phone?.trim() || null,
+        club_trained: playerData.club_trained, // undefined = colonne non envoyée
       })
       .eq('id', playerId)
       .select()

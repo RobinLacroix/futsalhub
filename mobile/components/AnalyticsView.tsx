@@ -16,9 +16,11 @@ import { GoalsByTypeTrendChart } from './analytics/GoalsByTypeTrendChart';
 import { PlayingTimeTrendChart } from './analytics/PlayingTimeTrendChart';
 import { abbrevName, fmtTime, type PlayerStats } from './analytics/playerStats';
 import { useMatchAnalytics } from './analytics/MatchAnalyticsContext';
-import { buildPlayerStats, totalShots } from './analytics/aggregate';
+import { buildPlayerStats, parseMatchPlayers, totalShots } from './analytics/aggregate';
 import { setPieceDetail } from '../lib/matchInsights';
 import { SeasonInsight } from './analytics/SeasonInsights';
+import { ClubTrainingSection } from './analytics/ClubTrainingSection';
+import { isSeniorTeam } from '../lib/clubTraining';
 import { useIsTablet } from '../hooks/useIsTablet';
 import { PlayerIdentity } from './players/PlayerIdentity';
 import { PlayerPickerSheet } from './performance/PlayerPickerSheet';
@@ -288,7 +290,7 @@ export function AnalyticsView() {
   const c = theme.colors;
   const bp = fmPalette(theme.colors, theme.scheme);
   const series = c.chartSeries;
-  const { activeTeamId, activeTeam } = useActiveTeam();
+  const { activeTeamId, activeTeam, canEditActiveTeam } = useActiveTeam();
   const isTablet = useIsTablet();
   const router = useRouter();
 
@@ -335,6 +337,11 @@ export function AnalyticsView() {
 
 
   // ── Tracker : matchs suivis, tri anti-chronologique ────────────────────────
+  const sheetPlayerIds = useMemo(
+    () => Array.from(new Set(matches.flatMap(m => parseMatchPlayers(m).map(p => p.id).filter(Boolean)))),
+    [matches]
+  );
+
   const matchesWithEventCount = useMemo(
     () =>
       [...matches]
@@ -867,6 +874,20 @@ export function AnalyticsView() {
 
                 <SectionHeader label="Jeu à 5" />
                 <SeasonInsight kind="powerPlay" {...insightProps} />
+
+                {isSeniorTeam(activeTeam) && (
+                  <>
+                    <SectionHeader label="Formation du club" />
+                    <ClubTrainingSection
+                      key={activeTeam.id}
+                      teamId={activeTeam.id}
+                      canEdit={canEditActiveTeam}
+                      matches={filteredMatches}
+                      eventsByMatch={eventsByMatch}
+                      sheetPlayerIds={sheetPlayerIds}
+                    />
+                  </>
+                )}
 
                 <ComboRankingTable allStats={allComboStats} playerById={playerByIdForRanking} />
 

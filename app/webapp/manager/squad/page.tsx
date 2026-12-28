@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { playersService, trainingsService } from '@/lib/services';
+import { CLUB_TRAINED_HINT, isSeniorTeam } from '@/lib/clubTraining';
 import type { PlayerFormData } from '@/types';
 import {
   Plus,
@@ -286,6 +287,7 @@ interface Player {
   phone?: string | null;
   parent_name?: string | null;
   parent_phone?: string | null;
+  club_trained?: boolean;
 }
 
 // PlayerFormData est importé de @/types (source unique).
@@ -522,6 +524,7 @@ export default function SquadPage() {
         phone: player.phone || '',
         parent_name: player.parent_name || '',
         parent_phone: player.parent_phone || '',
+        club_trained: player.club_trained,
       });
     } else {
       setIsEditing(false);
@@ -1062,6 +1065,22 @@ export default function SquadPage() {
                     <input type="tel" value={formData.parent_phone} onChange={e => setFormData({ ...formData, parent_phone: e.target.value })} className="fm-input" placeholder="06 12 34 56 78" />
                   </div>
                 </div>
+
+                {/* Formé au club : suivi des équipes Senior */}
+                {(formData.club_trained || teams.some(tm => formData.selectedTeams.includes(tm.id) && isSeniorTeam(tm))) && (
+                  <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={!!formData.club_trained}
+                      onChange={e => setFormData({ ...formData, club_trained: e.target.checked })}
+                      style={{ width: 18, height: 18, marginTop: 1 }}
+                    />
+                    <span>
+                      <span style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: t.text }}>Formé au club</span>
+                      <span style={{ display: 'block', fontSize: '0.75rem', color: t.textMuted, marginTop: 2 }}>{CLUB_TRAINED_HINT}</span>
+                    </span>
+                  </label>
+                )}
 
                 {/* Équipes */}
                 <div>

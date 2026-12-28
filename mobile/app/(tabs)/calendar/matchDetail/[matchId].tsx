@@ -46,6 +46,7 @@ import {
   type LocationOption,
   type CompetitionOption,
 } from '../../../../lib/matchOptions';
+import { ClubTrainingCount } from '../../../../components/match/ClubTrainingCount';
 import { Stepper } from '../../../../components/match/Stepper';
 import {
   GoalTypesEditor,
@@ -768,6 +769,10 @@ export default function MatchDetailScreen() {
               title="Convocations et buts"
               subtitle={`${convoquedPlayers.length + invitedPlayerIds.length} joueur(s) convoqué(s).`}
             >
+              <ClubTrainingCount
+                team={teams.find((t) => t.id === match.team_id) ?? activeTeam}
+                playerIds={[...convoquedPlayers.map((p) => p.id), ...invitedPlayerIds]}
+              />
               {/* Une incohérence de saisie doit se voir, pas se deviner dans un
                   texte gris entre parenthèses. */}
               {goalsOverflow && (
@@ -948,6 +953,10 @@ export default function MatchDetailScreen() {
               title="Joueurs convoqués"
               subtitle={`${convoquedPlayers.length + invitedPlayerIds.length} joueur(s).`}
             >
+              <ClubTrainingCount
+                team={teams.find((t) => t.id === match.team_id) ?? activeTeam}
+                playerIds={[...convoquedPlayers.map((p) => p.id), ...invitedPlayerIds]}
+              />
               {convoquedPlayers.length === 0 && invitedPlayerIds.length === 0 ? (
                 <EmptyState
                   icon="people-outline"

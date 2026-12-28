@@ -71,6 +71,7 @@ export interface CreatePlayerInput {
   phone?: string;
   parent_name?: string;
   parent_phone?: string;
+  club_trained?: boolean;
 }
 
 export async function createPlayer(teamId: string, input: CreatePlayerInput): Promise<Player> {
@@ -89,6 +90,7 @@ export async function createPlayer(teamId: string, input: CreatePlayerInput): Pr
       phone: input.phone ?? null,
       parent_name: input.parent_name ?? null,
       parent_phone: input.parent_phone ?? null,
+      club_trained: input.club_trained, // undefined = colonne non envoyée
     })
     .select()
     .single();

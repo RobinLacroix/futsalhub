@@ -1,0 +1,55 @@
+'use client';
+
+/**
+ * Joueurs formés au club et objectif de l'équipe. `teamId` à `null` désactive
+ * le chargement (équipe hors catégorie Senior).
+ */
+import { useCallback, useEffect, useState } from 'react';
+import {
+  getClubTrainedIds,
+  getClubTrainedTarget,
+  setClubTrainedTarget,
+} from '@/lib/services/clubTrainingService';
+
+export type ClubTrainingStatus = 'idle' | 'loading' | 'ready' | 'error';
+
+export function useClubTraining(teamId: string | null) {
+  const [trainedIds, setTrainedIds] = useState<Set<string>>(new Set());
+  const [target, setTarget] = useState<number | null>(null);
+  const [status, setStatus] = useState<ClubTrainingStatus>('idle');
+  const [version, setVersion] = useState(0);
+
+  useEffect(() => {
+    if (!teamId) {
+      setStatus('idle');
+      return;
+    }
+    let active = true;
+    // Un rechargement garde les chiffres affichés, sans clignotement.
+    setStatus((s) => (s === 'ready' ? s : 'loading'));
+    Promise.all([getClubTrainedIds(), getClubTrainedTarget(teamId)])
+      .then(([ids, t]) => {
+        if (!active) return;
+        setTrainedIds(ids);
+        setTarget(t);
+        setStatus('ready');
+      })
+      .catch(() => active && setStatus('error'));
+    return () => {
+      active = false;
+    };
+  }, [teamId, version]);
+
+  const reload = useCallback(() => setVersion((v) => v + 1), []);
+
+  const saveTarget = useCallback(
+    async (next: number | null) => {
+      if (!teamId) return;
+      await setClubTrainedTarget(teamId, next);
+      setTarget(next);
+    },
+    [teamId]
+  );
+
+  return { trainedIds, target, status, reload, saveTarget };
+}

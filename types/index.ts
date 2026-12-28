@@ -31,6 +31,8 @@ export interface Team {
   level: string;
   color: string;
   club_id?: string;
+  /** Nombre minimum de joueurs formés au club visé par feuille de match. NULL = pas d'objectif. */
+  club_trained_target?: number | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -51,6 +53,8 @@ export interface Player {
   phone?: string | null;
   parent_name?: string | null;
   parent_phone?: string | null;
+  /** Formé au club, coché par le staff. Absent tant que la migration 20261228120000 n'est pas appliquée. */
+  club_trained?: boolean;
   matches_played?: number;
   goals?: number;
   assists?: number;
@@ -76,6 +80,7 @@ export interface PlayerFormData {
   phone: string;
   parent_name: string;
   parent_phone: string;
+  club_trained?: boolean;
 }
 
 // Statut de présence à l'entraînement

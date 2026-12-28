@@ -52,6 +52,7 @@ import {
 } from 'lucide-react';
 import { SessionPicker } from './components/SessionPicker';
 import { ConvocationControls } from './components/ConvocationControls';
+import { ClubTrainingCount } from './components/ClubTrainingCount';
 import { TrainingFeedbackResponsesModal } from './TrainingFeedbackResponsesModal';
 import { OtherTeamPlayersModal } from './OtherTeamPlayersModal';
 import { TONE_COLORS } from '../performance/theme';
@@ -2295,6 +2296,10 @@ export default function CalendarPage() {
                       Convoquer tout l&apos;effectif
                     </button>
                   </div>
+                  <ClubTrainingCount
+                    team={activeTeam}
+                    playerIds={Object.entries(playersFormData ?? {}).filter(([, p]) => p?.present).map(([id]) => id)}
+                  />
                   <div className="border rounded-md overflow-hidden">
                     {/* Header de la table */}
                     <div className="hidden sm:grid grid-cols-12 gap-4 bg-gray-50 p-3 border-b">

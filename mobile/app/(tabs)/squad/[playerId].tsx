@@ -23,6 +23,8 @@ import { getMatchPlayerRatingsBulk, getCoachNotesForMatches } from '../../../lib
 import { getPlayerFeedbackHistory, type PlayerFeedbackRow } from '../../../lib/services/feedback';
 import { supabase } from '../../../lib/supabase';
 import type { Player, Team, PlayerEvent } from '../../../types';
+import { ClubTrainedField } from '../../../components/players/ClubTrainedField';
+import { isSeniorTeam } from '../../../lib/clubTraining';
 import { PlanSummaryCard } from '../../../components/development/PlanSummaryCard';
 import { PlayerDetailView, type TrainingSession, type PlayerStats } from '../../../components/PlayerDetailView';
 import {
@@ -102,6 +104,7 @@ export default function PlayerDetailScreen() {
     position: '', strong_foot: '', status: '',
     number: '', sequence_time_limit: '',
     phone: '', parent_name: '', parent_phone: '',
+    club_trained: undefined as boolean | undefined,
   });
   const [savingPlayer, setSavingPlayer] = useState(false);
 
@@ -249,6 +252,7 @@ export default function PlayerDetailScreen() {
       phone:               player.phone ?? '',
       parent_name:         player.parent_name ?? '',
       parent_phone:        player.parent_phone ?? '',
+      club_trained:        player.club_trained,
     });
     setShowEditModal(true);
   };
@@ -269,6 +273,7 @@ export default function PlayerDetailScreen() {
         phone:               editForm.phone.trim() || undefined,
         parent_name:         editForm.parent_name.trim() || undefined,
         parent_phone:        editForm.parent_phone.trim() || undefined,
+        club_trained:        editForm.club_trained,
       });
       setPlayer(updated);
       setShowEditModal(false);
@@ -428,6 +433,15 @@ export default function PlayerDetailScreen() {
               onChange={v => setEditForm(f => ({ ...f, status: v }))}
             />
           </Field>
+
+          {/* Suivi des équipes Senior ; absent si la colonne n'existe pas encore. */}
+          {editForm.club_trained !== undefined &&
+            (editForm.club_trained || player.club_trained || playerTeams.some(isSeniorTeam)) && (
+              <ClubTrainedField
+                value={editForm.club_trained}
+                onChange={v => setEditForm(f => ({ ...f, club_trained: v }))}
+              />
+            )}
 
           <Input
             label="Limite de séquence"
