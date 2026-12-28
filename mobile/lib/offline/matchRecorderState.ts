@@ -1,6 +1,7 @@
 /**
  * Persistance locale de l'état du match recorder.
- * Sauvegardé à chaque événement et toutes les 5s (throttle chrono).
+ * Sauvegardé à chaque changement, but, faute ou pause, et toutes les 5 s
+ * quand le chrono tourne.
  * Restauré au rechargement si le matchId correspond.
  * Nettoyé après saveAndExit.
  */
@@ -17,6 +18,9 @@ export interface PersistedRecorderState {
   scoreOpponent: number;
   foulsUs: number;
   foulsOpponent: number;
+  /** Fautes de la 1re mi-temps, une fois en 2e. Absent des anciens instantanés. */
+  pastFoulsUs?: number;
+  pastFoulsOpponent?: number;
   playersOnField: string[];
   /** Absent des instantanés écrits avant l'ajout des expulsions. */
   penalties?: Penalty[];
@@ -24,6 +28,7 @@ export interface PersistedRecorderState {
     id: string;
     totalTime: number;
     currentSequenceTime: number;
+    benchTime?: number;
     sequenceTimeLimit: number;
     yellowCards: number;
     redCards: number;

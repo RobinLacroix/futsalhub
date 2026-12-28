@@ -57,10 +57,56 @@ export function restoreLastLifted(list: Penalty[]): Penalty[] {
   return idx === -1 ? list : list.map((p, i) => (i === idx ? { ...p, endedByGoal: false } : p));
 }
 
+type Moment = { half: number; match_time_seconds: number; created_at?: string };
+
+const byTime = (a: Moment, b: Moment) =>
+  a.half - b.half ||
+  a.match_time_seconds - b.match_time_seconds ||
+  // À la même seconde, l'ordre de saisie dit si le but précède le changement.
+  (a.created_at ?? '').localeCompare(b.created_at ?? '');
+
+/**
+ * Joueurs sur le terrain à la reprise d'un match : la dernière composition
+ * enregistrée, ou les premiers convoqués si rien n'a encore été saisi.
+ */
+export function resumeField(events: MatchEvent[], convokedIds: string[]): string[] {
+  const last = events
+    .filter((e) => (e.players_on_field?.length ?? 0) > 0)
+    .sort(byTime)
+    .pop();
+  const field = [...new Set(last?.players_on_field ?? [])]
+    .filter((id) => convokedIds.includes(id))
+    .slice(0, FIELD_SIZE);
+  // Une action ancienne ou venue du web peut porter une composition incomplète.
+  for (const id of convokedIds) {
+    if (field.length >= FIELD_SIZE) break;
+    if (!field.includes(id)) field.push(id);
+  }
+  return field;
+}
+
+const SNAPSHOT_EVENTS = ['substitution', 'red_card', 'goal', 'opponent_goal'];
+
+/**
+ * La copie locale est écrite à chaque changement, expulsion et but : si la base
+ * en contient un plus récent, il vient d'un autre appareil, et la composition
+ * comme le score de la copie locale sont périmés.
+ */
+export function isSnapshotStale(
+  saved: { half: number; seconds: number },
+  events: Pick<MatchEvent, 'event_type' | 'half' | 'match_time_seconds'>[]
+): boolean {
+  return events.some(
+    (e) =>
+      SNAPSHOT_EVENTS.includes(e.event_type) &&
+      (e.half > saved.half || (e.half === saved.half && e.match_time_seconds > saved.seconds))
+  );
+}
+
 /**
  * Composition et sanctions à la reprise d'un match qui compte un carton rouge.
  *
- * `null` sans carton rouge : l'appelant garde alors son comportement habituel.
+ * `null` sans carton rouge : l'appelant passe alors par `resumeField`.
  */
 export function resumeAfterRedCard(
   events: MatchEvent[],

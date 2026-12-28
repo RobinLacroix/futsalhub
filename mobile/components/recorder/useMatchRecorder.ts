@@ -66,7 +66,7 @@ import { computePlayingTime } from '../analytics/aggregate';
 import { haptics } from '../../lib/design/haptics';
 import type { MomentumEvent } from '../../lib/matchMomentum';
 import { DEFAULT_RATING_WEIGHTS } from '../../types';
-import type { Match, MatchEventType, Player, RatingWeights } from '../../types';
+import type { Match, MatchEvent, MatchEventType, Player, RatingWeights } from '../../types';
 import {
   COLLECTIVE_STAT,
   DEFAULT_SEQUENCE_LIMIT,
@@ -86,10 +86,12 @@ import {
 } from './recorderModel';
 import {
   carryPenalties,
+  isSnapshotStale,
   liftOldest,
   penaltyRemaining,
   restoreLastLifted,
   resumeAfterRedCard,
+  resumeField,
   type Penalty,
 } from './expulsion';
 import type { LocatedEvent, ShotLocation } from '../../lib/shotLocation';
@@ -178,16 +180,9 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
   const [isRunning, setIsRunning] = useState(false);
 
   /**
-   * Mi-temps/chrono sont restaurés par DEUX sources indépendantes au montage :
-   * la base (`events`, effet plus bas) et l'instantané local AsyncStorage
-   * (`loadRecorderState`, autre effet plus bas — son propre commentaire dit
-   * déjà "l'instantané local... peut aussi être périmé"). Les deux font un
-   * fetch async sans dépendre l'un de l'autre : celui qui répond en dernier
-   * écrase l'autre, sans notion d'ordre garanti (le réseau peut répondre avant
-   * ou après AsyncStorage selon les conditions). Un instantané local périmé
-   * (créé juste avant un passage en 2ème MT jamais réécrit ensuite) peut donc
-   * ramener l'affichage à "1ère MT" alors que la base — et donc les events
-   * réels, dont le momentum se sert — sait déjà qu'on est en 2ème MT.
+   * Mi-temps et chrono viennent de deux sources : la base (dernière action), puis
+   * la copie locale, qui peut être plus avancée (chrono sans action) ou périmée
+   * (match poursuivi sur un autre appareil).
    *
    * `applyHalfSecondsIfMoreAdvanced` applique le même principe que le
    * `Math.max` déjà utilisé juste plus bas pour `totalTime` : ne jamais
@@ -221,6 +216,8 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
   const [penalties, setPenalties] = useState<Penalty[]>([]);
   /** Match dont la base a fini de charger, puis dont l'état local est restauré. */
   const [loadedMatchId, setLoadedMatchId] = useState<string | null>(null);
+  /** Actions lues en base au chargement, pour dater la copie locale. */
+  const loadedEventsRef = useRef<MatchEvent[]>([]);
   const [readyMatchId, setReadyMatchId] = useState<string | null>(null);
   const [plusMinusByPlayer, setPlusMinusByPlayer] = useState<Record<string, number>>({});
   const [goalsByType, setGoalsByType] = useState<GoalTypeTally>(EMPTY_TALLY);
@@ -415,6 +412,7 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
           getEventsByMatchId(matchId),
         ]);
         if (cancelled || !m) return;
+        loadedEventsRef.current = events;
         setMatch(m);
 
         const called = parseMatchPlayers(m);
@@ -433,7 +431,7 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
         // réécrit pas l'histoire d'un match déjà joué.
         setPlayers(fullRoster.filter((p) => p.status !== 'left' || calledSet.has(p.id)));
         const afterRed = resumeAfterRedCard(events, ids);
-        setPlayersOnField(afterRed?.field ?? ids.slice(0, FIELD_SIZE));
+        setPlayersOnField(afterRed?.field ?? resumeField(events, ids));
         setPenalties(afterRed?.penalties ?? []);
         setScoreUs(m.score_team ?? 0);
         setScoreOpponent(m.score_opponent ?? 0);
@@ -551,50 +549,47 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
     };
   }, [step, matchId, activeTeamId, applyHalfSecondsIfMoreAdvanced]);
 
-  // Reprise après plantage : l'instantané local peut être plus récent que le
-  // dernier `updateMatch` (crash pendant la saisie), mais peut aussi être
-  // périmé (autre appareil, match déjà finalisé) — `savedAt` n'étant comparé
-  // à rien côté base, on ne peut pas trancher en général. Le temps de jeu
-  // total, lui, ne peut que croître pendant un match : on garde donc le
-  // maximum entre la valeur rechargée depuis la base et celle de l'instantané,
-  // pour ne jamais faire reculer `totalTime` avec un snapshot périmé. Mi-temps
-  // et chrono passent par `applyHalfSecondsIfMoreAdvanced` pour la même raison
-  // (voir sa note plus haut) : cet effet et celui qui restaure depuis la base
-  // sont deux fetchs async indépendants, sans ordre de résolution garanti.
-  useEffect(() => {
-    if (step !== 'record' || !matchId) return;
-    loadRecorderState(matchId)
-      .then((saved) => {
-        if (!saved) return;
-        applyHalfSecondsIfMoreAdvanced({ half: saved.half, seconds: saved.seconds });
-        setScoreUs(saved.scoreUs);
-        setScoreOpponent(saved.scoreOpponent);
-        setFoulsUs(saved.foulsUs);
-        setFoulsOpponent(saved.foulsOpponent);
-        setPlayerStates((prev) => {
-          const merged = { ...prev };
-          Object.entries(saved.playerStates).forEach(([id, st]) => {
-            if (!merged[id]) return;
-            merged[id] = {
-              ...merged[id],
-              ...st,
-              totalTime: Math.max(merged[id].totalTime, st.totalTime),
-            };
-          });
-          return merged;
-        });
-      })
-      .catch(() => {});
-  }, [step, matchId, applyHalfSecondsIfMoreAdvanced]);
-
-  // Composition et sanctions : restaurées APRÈS la base, sinon le chargement
-  // remettait les cinq premiers convoqués sur le terrain, joueur exclu compris.
+  // Reprise après une fermeture. APRÈS la base, jamais en parallèle : la copie
+  // locale, lue plus vite, était sinon écrasée par le chargement, et les fautes
+  // comme les secondes de jeu sans action disparaissaient.
+  //
+  // Les actions et cartons viennent de la base, seule complète. La copie locale
+  // apporte ce que la base n'a pas : chrono, temps de jeu, fautes, score corrigé
+  // à la main, sanctions exactes. Si la base est plus récente (match poursuivi
+  // sur un autre appareil), seul ce qui ne peut que croître est repris.
   useEffect(() => {
     if (!loadedMatchId || loadedMatchId !== matchId) return;
     let cancelled = false;
     loadRecorderState(loadedMatchId)
       .then((saved) => {
-        if (cancelled || !saved?.penalties) return;
+        if (cancelled || !saved) return;
+        const stale = isSnapshotStale(saved, loadedEventsRef.current);
+        applyHalfSecondsIfMoreAdvanced({ half: saved.half, seconds: saved.seconds });
+        setPlayerStates((prev) => {
+          const merged = { ...prev };
+          Object.entries(saved.playerStates).forEach(([id, st]) => {
+            const cur = merged[id];
+            if (!cur) return;
+            merged[id] = {
+              ...cur,
+              totalTime: Math.max(cur.totalTime, st.totalTime),
+              currentSequenceTime: stale ? cur.currentSequenceTime : st.currentSequenceTime,
+              benchTime: stale ? cur.benchTime : st.benchTime ?? cur.benchTime,
+            };
+          });
+          return merged;
+        });
+        // Les fautes cumulées repartent de zéro à la mi-temps.
+        if (halfSecondsProgressRef.current.half === saved.half) {
+          setFoulsUs(saved.foulsUs);
+          setFoulsOpponent(saved.foulsOpponent);
+          setPastFoulsUs(saved.pastFoulsUs ?? 0);
+          setPastFoulsOpponent(saved.pastFoulsOpponent ?? 0);
+        }
+        if (stale) return;
+        setScoreUs(saved.scoreUs);
+        setScoreOpponent(saved.scoreOpponent);
+        if (!saved.penalties) return;
         setPlayersOnField(saved.playersOnField);
         setPenalties(saved.penalties);
       })
@@ -604,7 +599,7 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
     return () => {
       cancelled = true;
     };
-  }, [loadedMatchId, matchId]);
+  }, [loadedMatchId, matchId, applyHalfSecondsIfMoreAdvanced]);
 
   // ── Chrono par horodatage ─────────────────────────────────────────────────
 
@@ -717,8 +712,6 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
 
   // ── Persistance locale ────────────────────────────────────────────────────
 
-  const throttleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
   const latestStateRef = useRef<PersistedRecorderState | null>(null);
   useEffect(() => {
     latestStateRef.current = matchId
@@ -730,6 +723,8 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
           scoreOpponent,
           foulsUs,
           foulsOpponent,
+          pastFoulsUs,
+          pastFoulsOpponent,
           playersOnField,
           penalties,
           playerStates,
@@ -738,46 +733,35 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
       : null;
   });
 
-  // Changement ou expulsion : écrit tout de suite, sans attendre les 5 s.
-  useEffect(() => {
-    if (step !== 'record' || !readyMatchId || readyMatchId !== matchId) return;
+  // Rien n'est écrit avant la fin de la restauration, ni après la fin du match.
+  const canPersist = step === 'record' && !!matchId && readyMatchId === matchId;
+  const persist = useCallback(() => {
     if (latestStateRef.current) saveRecorderState(latestStateRef.current);
-  }, [step, matchId, readyMatchId, playersOnField, penalties]);
+  }, []);
 
+  // Changement, but, faute, pause… : écrit tout de suite.
   useEffect(() => {
-    if (!matchId || step !== 'record') return;
-    if (throttleRef.current) clearTimeout(throttleRef.current);
-    throttleRef.current = setTimeout(() => {
-      saveRecorderState({
-        matchId,
-        half,
-        seconds,
-        scoreUs,
-        scoreOpponent,
-        foulsUs,
-        foulsOpponent,
-        playersOnField,
-        penalties,
-        playerStates,
-        savedAt: Date.now(),
-      });
-    }, 5000);
-    return () => {
-      if (throttleRef.current) clearTimeout(throttleRef.current);
-    };
+    if (canPersist) persist();
   }, [
-    matchId,
-    step,
+    canPersist,
+    persist,
+    isRunning,
     half,
-    seconds,
     scoreUs,
     scoreOpponent,
     foulsUs,
     foulsOpponent,
     playersOnField,
     penalties,
-    playerStates,
   ]);
+
+  // Chrono lancé : toutes les 5 s. Un délai relancé à chaque seconde du chrono
+  // n'arrivait jamais à terme.
+  useEffect(() => {
+    if (!canPersist || !isRunning) return;
+    const id = setInterval(persist, 5000);
+    return () => clearInterval(id);
+  }, [canPersist, isRunning, persist]);
 
   useEffect(() => {
     if (step !== 'record') return;
@@ -1239,6 +1223,8 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
         convoquedPlayerIds: convoquedIds,
         playerStats,
       });
+      // Sans cela, la sauvegarde périodique réécrirait la copie effacée ici.
+      setReadyMatchId(null);
       await clearRecorderState(matchId);
       return true;
     } catch (e) {
