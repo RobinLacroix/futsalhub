@@ -1152,6 +1152,7 @@ function Footer() {
               Légal
             </h4>
             <ul className={`${inter.className} space-y-3 text-sm text-white/35`}>
+              <li><Link href="/mentions-legales" className="hover:text-white transition-colors">Mentions légales</Link></li>
               <li><Link href="/privacy" className="hover:text-white transition-colors">Politique de confidentialité</Link></li>
             </ul>
           </div>

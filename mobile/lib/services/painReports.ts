@@ -4,22 +4,49 @@ import type { PainZonePayload } from '../painMap';
 
 type SubmitResult = { success: boolean; error?: string };
 
+/**
+ * Envoie la déclaration, avec l'accord santé quand le joueur vient de le donner.
+ * Tant que la migration `20261228110000` n'est pas appliquée (PGRST202 : signature
+ * inconnue), on renvoie sans l'accord plutôt que de perdre la douleur. Il sera
+ * redemandé la fois suivante.
+ */
+async function sendPain(
+  fn: 'report_my_pain' | 'report_pain_by_token',
+  params: Record<string, unknown>,
+  healthConsent: boolean,
+): Promise<SubmitResult> {
+  let { data, error } = await supabase.rpc(
+    fn,
+    healthConsent ? { ...params, p_health_consent: true } : params,
+  );
+  if (healthConsent && error?.code === 'PGRST202') {
+    ({ data, error } = await supabase.rpc(fn, params));
+  }
+  if (error) return { success: false, error: error.message };
+  const r = data as SubmitResult | null;
+  return r?.success ? { success: true } : { success: false, error: r?.error || 'Erreur' };
+}
+
+/** Le joueur connecté a-t-il déjà donné son accord ? Dans le doute, non : on redemande. */
+export async function getMyHealthConsent(): Promise<boolean> {
+  const { data, error } = await supabase.rpc('get_my_health_consent');
+  return !error && data === true;
+}
+
 /** Joueur authentifié : signale une douleur (spontané, ou lié à une séance). */
 export async function reportMyPain(
   zones: PainZonePayload[],
   note?: string | null,
   onset?: 'aigu' | 'chronique' | null,
   trainingId?: string | null,
+  healthConsent = false,
 ): Promise<SubmitResult> {
-  const { data, error } = await supabase.rpc('report_my_pain', {
+  return sendPain('report_my_pain', {
     p_zones: zones,
     p_note: note ?? null,
     p_onset: onset ?? null,
     p_training_id: trainingId ?? null,
-  });
-  if (error) return { success: false, error: error.message };
-  const r = data as SubmitResult | null;
-  return r?.success ? { success: true } : { success: false, error: r?.error || 'Erreur' };
+  }, healthConsent);
 }
 
 /** Via lien de questionnaire (non connecté). */
@@ -28,16 +55,14 @@ export async function reportPainByToken(
   zones: PainZonePayload[],
   note?: string | null,
   onset?: 'aigu' | 'chronique' | null,
+  healthConsent = false,
 ): Promise<SubmitResult> {
-  const { data, error } = await supabase.rpc('report_pain_by_token', {
+  return sendPain('report_pain_by_token', {
     p_token: token,
     p_zones: zones,
     p_note: note ?? null,
     p_onset: onset ?? null,
-  });
-  if (error) return { success: false, error: error.message };
-  const r = data as SubmitResult | null;
-  return r?.success ? { success: true } : { success: false, error: r?.error || 'Erreur' };
+  }, healthConsent);
 }
 
 /** Staff ou joueur propriétaire : historique groupé par soumission. */

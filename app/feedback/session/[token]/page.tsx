@@ -10,6 +10,7 @@ import {
 } from '@/lib/services/trainingFeedbackService';
 import { reportPainByToken } from '@/lib/services/painReportsService';
 import BodyMap, { type PainSelection } from '@/components/BodyMap';
+import HealthConsent, { useHealthConsent } from '@/components/HealthConsent';
 import { toPayload } from '@/lib/painMap';
 
 type FeedbackKeys = 'auto_evaluation' | 'rpe' | 'physical_form' | 'pleasure';
@@ -42,6 +43,10 @@ export default function FeedbackSessionPage() {
   const [pain, setPain] = useState<PainSelection>({});
   const [onset, setOnset] = useState<'aigu' | 'chronique' | null>(null);
 
+  // Lien public, sans compte : l'accord est demandé à chaque déclaration.
+  const consent = useHealthConsent(false);
+  const consentMissing = Object.keys(pain).length > 0 && !consent.ok;
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -59,14 +64,14 @@ export default function FeedbackSessionPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canSubmit) return;
+    if (!canSubmit || consentMissing) return;
     setSubmitting(true);
     setSubmitError(null);
     const result = await submitTrainingFeedback(token, values, mvpVote);
     if (result.success) {
       const zones = toPayload(pain);
       if (zones.length > 0) {
-        await reportPainByToken(token, zones, null, onset);
+        await reportPainByToken(token, zones, null, onset, consent.checked);
       }
       setSubmitting(false);
       setSubmitted(true);
@@ -210,6 +215,9 @@ export default function FeedbackSessionPage() {
                 </div>
               </div>
             )}
+            {Object.keys(pain).length > 0 && (
+              <HealthConsent checked={consent.checked} onChange={consent.setChecked} textColor="#475569" borderColor="#e2e8f0" background="#ffffff" />
+            )}
           </div>
 
           {submitError && (
@@ -218,10 +226,10 @@ export default function FeedbackSessionPage() {
 
           <button
             type="submit"
-            disabled={submitting || !canSubmit}
+            disabled={submitting || !canSubmit || consentMissing}
             className="w-full py-4 rounded-xl bg-blue-600 text-white font-semibold text-lg active:bg-blue-700 disabled:opacity-50"
           >
-            {submitting ? 'Envoi en cours...' : !canSubmit ? 'Choisis le meilleur joueur du match' : 'Envoyer mes réponses'}
+            {submitting ? 'Envoi en cours...' : !canSubmit ? 'Choisis le meilleur joueur du match' : consentMissing ? "Coche l'accord ou retire la douleur" : 'Envoyer mes réponses'}
           </button>
         </form>
       </div>

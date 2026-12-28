@@ -5,6 +5,7 @@ import { Activity, CheckCircle2, Loader2, X } from 'lucide-react';
 import { reportMyPain } from '@/lib/services';
 import { toPayload } from '@/lib/painMap';
 import BodyMap, { type PainSelection } from '@/components/BodyMap';
+import HealthConsent, { useHealthConsent } from '@/components/HealthConsent';
 
 type Onset = 'aigu' | 'chronique' | null;
 
@@ -34,6 +35,9 @@ export default function PainReportButton() {
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const consent = useHealthConsent(open);
+  const blocked = Object.keys(pain).length === 0 || !consent.ok || submitting;
+
   const close = () => {
     setOpen(false);
     setPain({});
@@ -45,11 +49,11 @@ export default function PainReportButton() {
 
   const submit = async () => {
     const zones = toPayload(pain);
-    if (zones.length === 0) return;
+    if (zones.length === 0 || !consent.ok) return;
     setSubmitting(true);
     setError(null);
     try {
-      const res = await reportMyPain(zones, note.trim() || null, onset, null);
+      const res = await reportMyPain(zones, note.trim() || null, onset, null, consent.checked);
       if (!res.success) setError(res.error || 'Une erreur est survenue.');
       else setSubmitted(true);
     } catch (e) {
@@ -137,13 +141,17 @@ export default function PainReportButton() {
                     />
                   </div>
 
+                  {Object.keys(pain).length > 0 && consent.needed && (
+                    <HealthConsent checked={consent.checked} onChange={consent.setChecked} textColor={T.textMuted} borderColor={T.border} background={T.cardBg} />
+                  )}
+
                   {error && <p style={{ fontSize: 13, color: T.red, margin: 0 }}>{error}</p>}
 
                   <button
                     onClick={submit}
-                    disabled={Object.keys(pain).length === 0 || submitting}
-                    style={{ padding: '12px', borderRadius: 12, border: 'none', cursor: Object.keys(pain).length === 0 ? 'not-allowed' : 'pointer',
-                      background: T.navy, color: '#fff', fontSize: 14, fontWeight: 700, opacity: (Object.keys(pain).length === 0 || submitting) ? 0.5 : 1,
+                    disabled={blocked}
+                    style={{ padding: '12px', borderRadius: 12, border: 'none', cursor: blocked ? 'not-allowed' : 'pointer',
+                      background: T.navy, color: '#fff', fontSize: 14, fontWeight: 700, opacity: blocked ? 0.5 : 1,
                       display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
                   >
                     {submitting && <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} />}

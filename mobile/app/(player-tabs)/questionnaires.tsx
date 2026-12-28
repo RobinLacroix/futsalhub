@@ -51,6 +51,7 @@ import { supabase } from '../../lib/supabase';
 import { getMyPendingFeedbackTokens, type MyPendingFeedbackRow } from '../../lib/services/playerConvocations';
 import { reportPainByToken } from '../../lib/services/painReports';
 import BodyMap, { type PainSelection } from '../../components/BodyMap';
+import HealthConsent, { useHealthConsent } from '../../components/HealthConsent';
 import PainReportModal from '../../components/PainReportModal';
 import { toPayload } from '../../lib/painMap';
 
@@ -161,6 +162,10 @@ export default function PlayerQuestionnairesScreen() {
   const [submitted, setSubmitted] = useState(false);
   const [spontOpen, setSpontOpen] = useState(false);
 
+  const consent = useHealthConsent(!!activeItem);
+  const consentChecked = consent.checked;
+  const consentMissing = Object.keys(pain).length > 0 && !consent.ok;
+
   const load = useCallback(async () => {
     try {
       setError(null);
@@ -247,6 +252,7 @@ export default function PlayerQuestionnairesScreen() {
     const { auto_evaluation, rpe, physical_form, pleasure } = form;
     if (auto_evaluation == null || rpe == null || physical_form == null || pleasure == null) return;
     if (sessionInfo?.kind === 'match' && !mvpVote) return;
+    if (consentMissing) return;
 
     setSubmitting(true);
     try {
@@ -273,7 +279,7 @@ export default function PlayerQuestionnairesScreen() {
       }
       const zones = toPayload(pain);
       if (zones.length > 0) {
-        await reportPainByToken(activeItem.token, zones, null, onset);
+        await reportPainByToken(activeItem.token, zones, null, onset, consentChecked);
       }
       setSubmitted(true);
       setItems((prev) => prev.filter((i) => i.token !== activeItem.token));
@@ -282,7 +288,7 @@ export default function PlayerQuestionnairesScreen() {
     } finally {
       setSubmitting(false);
     }
-  }, [activeItem, form, comment, pain, onset, sessionInfo, mvpVote]);
+  }, [activeItem, form, comment, pain, onset, sessionInfo, mvpVote, consentChecked, consentMissing]);
 
   const answered = Object.values(form).filter((v) => v !== null).length;
   const needsMvpVote = sessionInfo?.kind === 'match';
@@ -566,18 +572,23 @@ export default function PlayerQuestionnairesScreen() {
                   </View>
                   <BodyMap value={pain} onChange={setPain} />
                   {Object.keys(pain).length > 0 && <OnsetPicker value={onset} onChange={setOnset} />}
+                  {Object.keys(pain).length > 0 && consent.needed && (
+                    <HealthConsent checked={consent.checked} onChange={consent.setChecked} />
+                  )}
                 </Card>
 
                 <Button
                   label={
                     allAnswered
-                      ? 'Envoyer le questionnaire'
+                      ? consentMissing
+                        ? "Coche l'accord ou retire la douleur"
+                        : 'Envoyer le questionnaire'
                       : needsMvpVote && !mvpVote
                         ? 'Choisis le meilleur joueur du match'
                         : `Encore ${METRICS.length - answered} question${METRICS.length - answered > 1 ? 's' : ''}`
                   }
                   onPress={handleSubmit}
-                  disabled={!allAnswered}
+                  disabled={!allAnswered || consentMissing}
                   loading={submitting}
                   icon="send-outline"
                   block

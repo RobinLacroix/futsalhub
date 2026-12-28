@@ -49,6 +49,7 @@ import {
   Platform,
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import HealthConsent, { useHealthConsent } from './HealthConsent';
 import BodyMap, { type PainSelection } from './BodyMap';
 import { toPayload, type PainZonePayload } from '../lib/painMap';
 import { reportMyPain, updateMyPainReport } from '../lib/services/painReports';
@@ -94,6 +95,9 @@ export default function PainReportModal({
   const [error, setError] = useState<string | null>(null);
 
   const hasSelection = Object.keys(pain).length > 0;
+  // Une modification porte sur une déclaration déjà faite : pas de nouvelle demande.
+  const consent = useHealthConsent(visible && !editing);
+  const consentOk = !!editing || consent.ok;
 
   // Pré-remplit (édition) ou vide (nouvelle déclaration) à chaque ouverture —
   // le Modal reste monté entre deux ouvertures, l'état ne se réinitialise pas
@@ -127,13 +131,13 @@ export default function PainReportModal({
 
   const submit = async () => {
     const zones = toPayload(pain);
-    if (zones.length === 0) return;
+    if (zones.length === 0 || !consentOk) return;
     setSubmitting(true);
     setError(null);
     try {
       const res = editing
         ? await updateMyPainReport(editing.reportGroup, zones, note.trim() || null, onset)
-        : await reportMyPain(zones, note.trim() || null, onset, null);
+        : await reportMyPain(zones, note.trim() || null, onset, null, consent.checked);
       if (!res.success) {
         haptics.error();
         setError(res.error || (editing ? "Impossible d'enregistrer les modifications." : "Impossible d'envoyer le signalement."));
@@ -265,6 +269,10 @@ export default function PainReportModal({
                 </Field>
               </Card>
 
+              {!editing && hasSelection && consent.needed ? (
+                <HealthConsent checked={consent.checked} onChange={consent.setChecked} />
+              ) : null}
+
               {error ? (
                 <View
                   style={[
@@ -286,9 +294,13 @@ export default function PainReportModal({
                 icon={editing ? 'checkmark-outline' : 'send-outline'}
                 onPress={() => void submit()}
                 loading={submitting}
-                disabled={!hasSelection || submitting}
+                disabled={!hasSelection || !consentOk || submitting}
                 accessibilityHint={
-                  hasSelection ? undefined : "Sélectionne d'abord une zone sur la silhouette"
+                  !hasSelection
+                    ? "Sélectionne d'abord une zone sur la silhouette"
+                    : consentOk
+                      ? undefined
+                      : "Coche d'abord la case d'accord"
                 }
                 block
               />

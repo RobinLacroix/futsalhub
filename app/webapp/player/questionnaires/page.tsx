@@ -7,6 +7,7 @@ import { getMyPendingFeedbackTokens, type MyPendingFeedbackRow } from '@/lib/ser
 import { getFeedbackSessionByToken, submitTrainingFeedback, reportPainByToken } from '@/lib/services';
 import { toPayload } from '@/lib/painMap';
 import BodyMap, { type PainSelection } from '@/components/BodyMap';
+import HealthConsent, { useHealthConsent } from '@/components/HealthConsent';
 import { useTheme } from '../../contexts/ThemeContext';
 import type { ThemeColors } from '@/lib/design/tokens';
 import { AlertCircle, Activity, CheckCircle2, ChevronRight, FileText, Loader2, MessageCircle, RefreshCw, X } from 'lucide-react';
@@ -94,6 +95,9 @@ export default function PlayerQuestionnairesPage() {
   const [submitting,      setSubmitting]      = useState(false);
   const [submitted,       setSubmitted]       = useState(false);
 
+  const consent = useHealthConsent(!!activeItem);
+  const consentMissing = Object.keys(pain).length > 0 && !consent.ok;
+
   const load = useCallback(async (isRefresh = false) => {
     if (!isRefresh) setLoading(true);
     setError(null);
@@ -147,7 +151,7 @@ export default function PlayerQuestionnairesPage() {
   const handleSubmit = async () => {
     if (!activeItem) return;
     const { auto_evaluation, rpe, physical_form, pleasure } = form;
-    if (!auto_evaluation || !rpe || !physical_form || !pleasure) return;
+    if (!auto_evaluation || !rpe || !physical_form || !pleasure || consentMissing) return;
 
     setSubmitting(true);
     setSessionError(null);
@@ -165,7 +169,7 @@ export default function PlayerQuestionnairesPage() {
       } else {
         const zones = toPayload(pain);
         if (zones.length > 0) {
-          await reportPainByToken(activeItem.token, zones, null, onset);
+          await reportPainByToken(activeItem.token, zones, null, onset, consent.checked);
         }
         setSubmitted(true);
         setItems(prev => prev.filter(i => i.token !== activeItem.token));
@@ -419,21 +423,24 @@ export default function PlayerQuestionnairesPage() {
                         </div>
                       </div>
                     )}
+                    {Object.keys(pain).length > 0 && consent.needed && (
+                      <HealthConsent checked={consent.checked} onChange={consent.setChecked} textColor={T.textMuted} borderColor={T.border} background={T.cardBg} />
+                    )}
                   </div>
 
                   {/* Submit */}
                   <button
                     onClick={handleSubmit}
-                    disabled={!allFilled || submitting}
+                    disabled={!allFilled || consentMissing || submitting}
                     style={{
-                      padding: '12px', borderRadius: 12, border: 'none', cursor: allFilled ? 'pointer' : 'not-allowed',
+                      padding: '12px', borderRadius: 12, border: 'none', cursor: allFilled && !consentMissing ? 'pointer' : 'not-allowed',
                       background: T.navy, color: '#fff', fontSize: 14, fontWeight: 700,
-                      opacity: (!allFilled || submitting) ? 0.5 : 1,
+                      opacity: (!allFilled || consentMissing || submitting) ? 0.5 : 1,
                       display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
                     }}
                   >
                     {submitting && <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} />}
-                    Envoyer le questionnaire
+                    {allFilled && consentMissing ? "Coche l'accord ou retire la douleur" : 'Envoyer le questionnaire'}
                   </button>
                 </div>
               )}

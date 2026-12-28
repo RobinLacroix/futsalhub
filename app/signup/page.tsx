@@ -161,6 +161,13 @@ function SignUpForm() {
               onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = AMBER; }}>
               {isLoading ? 'Inscription…' : 'Créer mon compte'}
             </button>
+
+            <p className="text-center text-xs" style={{ color: 'rgba(255,255,255,0.6)', fontFamily: 'var(--font-inter)' }}>
+              Vos données : voir la{' '}
+              <Link href="/privacy" target="_blank" className="underline" style={{ color: AMBER }}>politique de confidentialité</Link>
+              {' '}et les{' '}
+              <Link href="/mentions-legales" target="_blank" className="underline" style={{ color: AMBER }}>mentions légales</Link>.
+            </p>
           </form>
         </div>
 

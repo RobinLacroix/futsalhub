@@ -32,7 +32,7 @@
  */
 
 import { useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { Linking, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { supabase } from '../lib/supabase';
@@ -43,6 +43,7 @@ import { Text, Input, Button } from '../components/ui';
 import { AuthCard, AuthError, AuthLink, PasswordInput } from '../components/auth/AuthChrome';
 
 const MIN_PASSWORD = 6;
+const PRIVACY_URL = 'https://futsalhub.app/privacy';
 
 export default function SignUpScreen() {
   const s = useStyles();
@@ -218,6 +219,11 @@ export default function SignUpScreen() {
         label="Déjà un compte ? Se connecter"
         onPress={() => router.replace('/sign-in')}
         disabled={loading}
+      />
+
+      <AuthLink
+        label="Politique de confidentialité"
+        onPress={() => void Linking.openURL(PRIVACY_URL).catch(() => {})}
       />
     </AuthCard>
   );
