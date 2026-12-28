@@ -8,6 +8,7 @@ import { claimPlayerLinkCode } from '@/lib/services/playerConvocationsService';
 import { clubsService } from '@/lib/services';
 import { RatingScaleEditor } from './RatingScaleEditor';
 import { DefaultTeamEditor } from './DefaultTeamEditor';
+import { ClubLogoEditor } from './ClubLogoEditor';
 import { NotificationPreferencesEditor } from './NotificationPreferencesEditor';
 import { DeleteAccountSection } from './DeleteAccountSection';
 import { ThemeSwitcher } from '../components/ThemeSwitcher';
@@ -774,6 +775,9 @@ export default function SettingsPage() {
 
           {/* ── Échelle de notation ──────────────────────────────── */}
           <RatingScaleEditor />
+
+          {/* ── Logo du club (admin) ──────────────────────────────── */}
+          {isAdmin && <ClubLogoEditor clubId={club.id} initialLogo={club.logo_url ?? null} />}
 
           {/* ── Équipe par défaut (admin) ─────────────────────────── */}
           {isAdmin && <DefaultTeamEditor teams={teams} />}

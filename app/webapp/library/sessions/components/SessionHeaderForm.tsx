@@ -18,7 +18,7 @@ export interface SessionHeaderFormProps {
 }
 
 /**
- * En-tête de séance : Principe servi / Moyen travaillé / Thème / Phase
+ * En-tête de séance : Objectif / Principe servi / Moyen travaillé / Thème / Phase
  * d'apprentissage / Effectif. Durée totale affichée en lecture seule,
  * dérivée de la somme des blocs — jamais saisie ici.
  *
@@ -36,6 +36,18 @@ export function SessionHeaderForm({ name, meta, dureeTotaleMin, onNameChange, on
           value={name}
           onChange={(e) => onNameChange(e.target.value)}
           placeholder="Ex : Semaine 3 — sortie de pression"
+        />
+      </div>
+
+      <div>
+        <label className="block text-xs font-medium text-gray-800 mb-1.5">
+          Objectif de la séance <span className="font-normal text-gray-500">(affiché en tête de la fiche PDF)</span>
+        </label>
+        <input
+          className="fm-input"
+          value={meta.objectif || ''}
+          onChange={(e) => onMetaChange({ objectif: e.target.value })}
+          placeholder="Ex : Sortir du pressing par une dualité"
         />
       </div>
 

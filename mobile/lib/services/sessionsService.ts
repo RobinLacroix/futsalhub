@@ -26,6 +26,8 @@ export interface SessionBlock {
 }
 
 export interface SessionMeta {
+  /** Ce que les joueurs doivent savoir faire à la fin de la séance — mis en avant sur la fiche PDF. */
+  objectif?: string;
   principe: string;
   moyen?: string;
   theme?: string;
@@ -75,12 +77,14 @@ export function normalizeSessionBlocks(raw: unknown): SessionBlock[] {
   });
 }
 
-/** Migre l'ancien SessionMeta (theme/objectif/phaseCible/intensite/philosophyTags) vers le nouveau — les anciennes séances gardent leur `objectif` comme principe de secours. */
+/** Migre l'ancien SessionMeta (theme/objectif/phaseCible/intensite/philosophyTags) vers le nouveau. Les champs non repris ici sont perdus au prochain enregistrement. */
 function normalizeSessionMeta(raw: unknown): SessionMeta {
   const m = (raw ?? {}) as Record<string, unknown>;
+  const objectif = typeof m.objectif === 'string' ? m.objectif : undefined;
   const dureeTotaleMin = typeof m.dureeTotaleMin === 'number' ? m.dureeTotaleMin : 0;
   if (typeof m.principe === 'string') {
     return {
+      objectif,
       principe: m.principe,
       moyen: typeof m.moyen === 'string' ? m.moyen : undefined,
       theme: typeof m.theme === 'string' ? m.theme : undefined,
@@ -90,7 +94,8 @@ function normalizeSessionMeta(raw: unknown): SessionMeta {
     };
   }
   return {
-    principe: typeof m.objectif === 'string' ? m.objectif : '',
+    objectif,
+    principe: '',
     theme: typeof m.theme === 'string' ? m.theme : undefined,
     effectif: typeof m.effectif === 'string' ? m.effectif : undefined,
     dureeTotaleMin,

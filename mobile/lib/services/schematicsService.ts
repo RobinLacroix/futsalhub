@@ -35,6 +35,14 @@ export async function getSchematicById(id: string): Promise<SchematicRecord | nu
   return data;
 }
 
+/** Plusieurs schémas en une requête (export PDF d'une séance). */
+export async function getSchematicsByIds(ids: string[]): Promise<SchematicRecord[]> {
+  if (!ids.length) return [];
+  const { data, error } = await supabase.from('schematics').select('*').in('id', ids);
+  if (error) throw error;
+  return data ?? [];
+}
+
 export async function getSchematicsByTeamId(teamId: string): Promise<SchematicRecord[]> {
   const { data, error } = await supabase
     .from('schematics')

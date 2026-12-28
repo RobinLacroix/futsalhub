@@ -9,6 +9,7 @@ declare global {
     DrillRender?: {
       renderStatic: (svg: SVGSVGElement, drill: unknown, kfIndex: number) => { W: number; H: number };
       renderAnimated: (svg: SVGSVGElement, drill: unknown, p: number) => { W: number; H: number };
+      computeArrows: (drill: unknown, kfIndex: number) => unknown[];
     };
   }
 }

@@ -26,6 +26,14 @@ export interface SchematicWithTeamName extends SchematicRecord {
 }
 
 export const schematicsService = {
+  /** Plusieurs schémas en une requête (export PDF d'une séance). */
+  async getSchematicsByIds(ids: string[]): Promise<SchematicRecord[]> {
+    if (!ids.length) return [];
+    const { data, error } = await supabase.from('schematics').select('*').in('id', ids);
+    if (error) throw error;
+    return data || [];
+  },
+
   /**
    * Récupère tous les schémas (accessibles à toutes les équipes)
    * Le team_id est conservé pour référence mais ne filtre plus les résultats

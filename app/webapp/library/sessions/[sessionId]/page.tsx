@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Script from 'next/script';
-import { Calendar, Link2, X } from 'lucide-react';
+import { Calendar, FileDown, Link2, X } from 'lucide-react';
 import { useActiveTeam } from '../../../hooks/useActiveTeam';
 import {
   sessionsService,
@@ -14,6 +14,8 @@ import {
 import { trainingProceduresService, type TrainingProcedureRecord } from '@/lib/services/trainingProceduresService';
 import { trainingsService } from '@/lib/services/trainingsService';
 import { teamsService } from '@/lib/services/teamsService';
+import { exportSessionPdf } from '@/lib/sessionSheet/exportSessionPdf';
+import { entrainementDeLaFiche } from '@/lib/sessionSheet/sessionSheetHtml';
 import type { Training } from '@/types';
 import { buildDefaultBlocks, newBlock } from '../constants';
 import { SessionTimeline } from '../components/SessionTimeline';
@@ -52,6 +54,7 @@ export default function SessionEditorPage() {
   const [pickerForBlockId, setPickerForBlockId] = useState<string | null>(null);
   const [attachOpen, setAttachOpen] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [detailsProcedure, setDetailsProcedure] = useState<TrainingProcedureRecord | null>(null);
   const [renderReady, setRenderReady] = useState(false);
 
@@ -171,6 +174,36 @@ export default function SessionEditorPage() {
     }
   }, [activeTeam?.club_id, name, meta, blocks, recordId, dureeTotaleMin, isNew, router]);
 
+  // Exporte ce qui est à l'écran, même non enregistré.
+  const handleExport = useCallback(async () => {
+    if (!activeTeam?.club_id) return;
+    const fenetre = window.open('', '_blank');
+    if (!fenetre) {
+      setError('Ton navigateur a bloqué l’ouverture de la fiche. Autorise les fenêtres pour ce site, puis réessaie.');
+      return;
+    }
+    fenetre.document.write('<p style="font-family:sans-serif">Préparation de la fiche…</p>');
+    setExporting(true);
+    setError(null);
+    try {
+      const training = entrainementDeLaFiche(attachedTrainings);
+      await exportSessionPdf({
+        clubId: activeTeam.club_id,
+        name,
+        meta,
+        blocks,
+        procedureById,
+        team: training ? teamNameById.get(training.team_id || '') ?? null : null,
+        date: training?.date ?? null,
+      }, fenetre);
+    } catch (err) {
+      fenetre.close();
+      setError(err instanceof Error ? err.message : 'Échec de l’export PDF');
+    } finally {
+      setExporting(false);
+    }
+  }, [activeTeam?.club_id, attachedTrainings, name, meta, blocks, procedureById, teamNameById]);
+
   useEffect(() => {
     if (!justSaved) return;
     const t = setTimeout(() => setJustSaved(false), 2500);
@@ -258,9 +291,19 @@ export default function SessionEditorPage() {
 
       <AddBlockMenu onAdd={addBlock} />
 
-      <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 p-3">
-        <div className="max-w-3xl mx-auto">
-          <button onClick={handleSave} disabled={saving} className="fm-btn fm-btn-primary w-full justify-center">
+      <div
+        className="fixed bottom-0 right-0 z-20 bg-white border-t border-gray-200 py-3 px-5"
+        style={{ left: 'var(--sidebar-width, 0px)', transition: 'left 200ms ease-out' }}
+      >
+        <div className="max-w-3xl mx-auto px-4 flex gap-2">
+          <button
+            onClick={handleExport}
+            disabled={exporting || !renderReady || blocks.length === 0}
+            className="fm-btn fm-btn-secondary shrink-0"
+          >
+            <FileDown className="h-4 w-4" /> {exporting ? 'Préparation…' : 'Exporter en PDF'}
+          </button>
+          <button onClick={handleSave} disabled={saving} className="fm-btn fm-btn-primary flex-1 justify-center">
             {saving ? 'Enregistrement…' : justSaved ? 'Enregistré ✓' : 'Enregistrer'}
           </button>
         </div>

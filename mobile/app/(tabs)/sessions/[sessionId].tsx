@@ -24,6 +24,8 @@ import {
 import { getProceduresByClub, type TrainingProcedureRecord } from '../../../lib/services/trainingProceduresService';
 import { getTrainingsByTeamIds, setTrainingSession } from '../../../lib/services/trainings';
 import { getTeamsByClubId } from '../../../lib/services/teams';
+import { exportSessionPdf } from '../../../lib/sessionSheet/exportSessionPdf';
+import { entrainementDeLaFiche } from '../../../lib/sessionSheet/sessionSheetHtml';
 import type { Training } from '../../../types';
 
 const PHASE_OPTIONS: readonly ChipOption<LearningPhase | ''>[] = [
@@ -68,6 +70,7 @@ export default function SessionEditorScreen() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [pickerForBlock, setPickerForBlock] = useState<string | null>(null);
   const [addBlockOpen, setAddBlockOpen] = useState(false);
   const [attachOpen, setAttachOpen] = useState(false);
@@ -207,6 +210,28 @@ export default function SessionEditorScreen() {
     }
   }, [activeTeam?.club_id, name, meta, blocks, recordId, totalMin, isNew, router]);
 
+  // Exporte ce qui est à l'écran, même non enregistré.
+  const handleExport = useCallback(async () => {
+    if (!activeTeam?.club_id) return;
+    setExporting(true);
+    try {
+      const training = entrainementDeLaFiche(attachedTrainings);
+      await exportSessionPdf({
+        clubId: activeTeam.club_id,
+        name,
+        meta,
+        blocks,
+        procedureById,
+        team: training ? teamNameById.get(training.team_id || '') ?? null : null,
+        date: training?.date ?? null,
+      });
+    } catch (err) {
+      Alert.alert('Export impossible', err instanceof Error ? err.message : 'Échec de l’export PDF');
+    } finally {
+      setExporting(false);
+    }
+  }, [activeTeam?.club_id, attachedTrainings, name, meta, blocks, procedureById, teamNameById]);
+
   useEffect(() => {
     if (!justSaved) return;
     const t = setTimeout(() => setJustSaved(false), 2500);
@@ -234,6 +259,7 @@ export default function SessionEditorScreen() {
         <Input label="Nom de la séance" value={name} onChangeText={setName} placeholder="Ex : Semaine 3 — sortie de pression" />
 
         <Section title="Détails">
+          <Input label="Objectif de la séance" value={meta.objectif ?? ''} onChangeText={(v) => setMeta((m) => ({ ...m, objectif: v }))} optional placeholder="Ex : Sortir du pressing par une dualité" />
           <View style={s.metaRow}>
             <Input label="Principe servi" value={meta.principe} onChangeText={(v) => setMeta((m) => ({ ...m, principe: v }))} containerStyle={s.metaField} placeholder="Ex : Supériorité collective offensive" />
             <Input label="Moyen travaillé" value={meta.moyen ?? ''} onChangeText={(v) => setMeta((m) => ({ ...m, moyen: v }))} containerStyle={s.metaField} optional placeholder="Ex : Dualité meneur → ailier" />
@@ -310,6 +336,7 @@ export default function SessionEditorScreen() {
           { paddingBottom: Math.max(insets.bottom, theme.space.md), maxWidth: isTablet ? LAYOUT.MAX_CONTENT_WIDTH : undefined },
         ]}
       >
+        <Button label="Exporter en PDF" icon="document-outline" variant="secondary" onPress={handleExport} loading={exporting} disabled={exporting || blocks.length === 0} block />
         <Button label={justSaved ? 'Enregistré ✓' : 'Enregistrer'} onPress={handleSave} loading={saving} disabled={saving} block />
       </View>
 
@@ -341,7 +368,7 @@ const useStyles = makeStyles((t) => ({
   // paddingBottom généreux : le footer est en position absolute (voir `footer` ci-dessous),
   // donc rien ne réserve sa place dans le flux normal — sans cette marge, il couvrirait
   // le bas du contenu (dernier bloc, bouton "Ajouter un bloc") une fois scrollé en bas.
-  scrollContent: { padding: t.space.lg, paddingBottom: 160, gap: t.space.lg },
+  scrollContent: { padding: t.space.lg, paddingBottom: 220, gap: t.space.lg },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   metaRow: { flexDirection: 'row', gap: t.space.md },
   metaField: { flex: 1 },
@@ -365,6 +392,7 @@ const useStyles = makeStyles((t) => ({
     alignSelf: 'center',
     paddingHorizontal: t.space.lg,
     paddingTop: t.space.md,
+    gap: t.space.sm,
     backgroundColor: t.colors.bg.surface,
     borderTopWidth: 1,
     borderTopColor: t.colors.border.subtle,

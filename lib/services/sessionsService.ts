@@ -19,6 +19,8 @@ export interface SessionBlock {
 }
 
 export interface SessionMeta {
+  /** Ce que les joueurs doivent savoir faire à la fin de la séance — mis en avant sur la fiche PDF. */
+  objectif?: string;
   principe: string;
   moyen?: string;
   theme?: string;

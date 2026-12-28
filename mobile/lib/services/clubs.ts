@@ -7,6 +7,13 @@ export async function isClubAdmin(clubId: string): Promise<boolean> {
   return !!data;
 }
 
+/** Nom et logo du club, pour les documents exportés. */
+export async function getClubIdentity(clubId: string): Promise<{ name: string; logo_url: string | null } | null> {
+  const { data, error } = await supabase.from('clubs').select('name, logo_url').eq('id', clubId).maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
 /** Saison active du club ("YYYY-YYYY"), ou null si non définie. */
 export async function getCurrentSeason(clubId: string): Promise<string | null> {
   const { data, error } = await supabase

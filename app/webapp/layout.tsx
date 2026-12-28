@@ -564,6 +564,8 @@ function WebAppShell({ children }: { children: React.ReactNode }) {
         {/* Main content */}
         <main
           style={{
+            // Lu par les barres fixes des pages (ex. séance) pour ne pas passer sous le menu.
+            ['--sidebar-width' as string]: sidebarWidth,
             marginLeft: sidebarWidth,
             width: `calc(100% - ${sidebarWidth})`,
             paddingTop: '2.75rem',

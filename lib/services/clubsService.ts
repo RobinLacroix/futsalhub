@@ -38,6 +38,24 @@ export const clubsService = {
     return (data as string | null) ?? null;
   },
 
+  /** Nom et logo du club, pour les documents exportés. */
+  async getClubIdentity(clubId: string): Promise<{ name: string; logo_url: string | null } | null> {
+    const { data, error } = await supabase.from('clubs').select('name, logo_url').eq('id', clubId).maybeSingle();
+    if (error) throw error;
+    return data;
+  },
+
+  /** Enregistre le logo (data URL) ou le retire. Réservé aux admins par la RLS : sans droit, aucune ligne ne revient et `.single()` échoue. */
+  async setClubLogo(clubId: string, logo: string | null): Promise<void> {
+    const { error } = await supabase
+      .from('clubs')
+      .update({ logo_url: logo, updated_at: new Date().toISOString() })
+      .eq('id', clubId)
+      .select('id')
+      .single();
+    if (error) throw error;
+  },
+
   /** Saison active du club (clubs.current_season). Ne throw pas (miroir inline). */
   async getCurrentSeason(clubId: string): Promise<string | null> {
     const { data } = await supabase
