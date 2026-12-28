@@ -579,12 +579,14 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
           });
           return merged;
         });
-        // Les fautes cumulées repartent de zéro à la mi-temps.
+        // Fautes cumulées et temps morts repartent de zéro à la mi-temps.
         if (halfSecondsProgressRef.current.half === saved.half) {
           setFoulsUs(saved.foulsUs);
           setFoulsOpponent(saved.foulsOpponent);
           setPastFoulsUs(saved.pastFoulsUs ?? 0);
           setPastFoulsOpponent(saved.pastFoulsOpponent ?? 0);
+          setTimeoutUs(saved.timeoutUs ?? false);
+          setTimeoutOpponent(saved.timeoutOpponent ?? false);
         }
         if (stale) return;
         setScoreUs(saved.scoreUs);
@@ -725,6 +727,8 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
           foulsOpponent,
           pastFoulsUs,
           pastFoulsOpponent,
+          timeoutUs,
+          timeoutOpponent,
           playersOnField,
           penalties,
           playerStates,
@@ -739,7 +743,7 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
     if (latestStateRef.current) saveRecorderState(latestStateRef.current);
   }, []);
 
-  // Changement, but, faute, pause… : écrit tout de suite.
+  // Changement, but, faute, temps mort, pause… : écrit tout de suite.
   useEffect(() => {
     if (canPersist) persist();
   }, [
@@ -751,6 +755,8 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
     scoreOpponent,
     foulsUs,
     foulsOpponent,
+    timeoutUs,
+    timeoutOpponent,
     playersOnField,
     penalties,
   ]);
