@@ -48,7 +48,7 @@ export function ExportPdfMenu({ onExport, exporting, disabled }: { onExport: (mo
               className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-gray-50"
             >
               <span className="w-7 flex justify-center shrink-0" aria-hidden>
-                <span className={`block rounded-sm border-2 border-gray-400 ${m.value === 'paysage' ? 'w-7 h-5' : 'w-5 h-7'}`} />
+                <span className={`block rounded-sm border-2 border-gray-300 ${m.value === 'paysage' ? 'w-7 h-5' : 'w-5 h-7'}`} />
               </span>
               <span>
                 <span className="block text-sm font-medium text-gray-800">{m.label}</span>
