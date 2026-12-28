@@ -1,5 +1,6 @@
 import { supabase } from '../supabaseClient';
 import { schematicsService, type SchematicRecord } from './schematicsService';
+import { classify, type Classification } from '../tactics/procedureNature';
 
 /** "Phase de jeu" à l'affichage (cf recadrage 2026-09-22) — colonne toujours `theme` en base. */
 export type TrainingProcedureTheme = 'Offensif' | 'Defensif' | 'Transition' | 'CPA' | 'Powerplay';
@@ -42,7 +43,7 @@ export interface TrainingProcedureRecord {
   rapport_numerique: string | null;
   question_debriefing: string | null;
   intensite: TrainingProcedureIntensite | null;
-  /** "Phase de jeu à faire émerger" — précision libre au-delà de l'enum `theme` (ex: "sortie de pression sous bloc haut"). */
+  /** Précision de la phase de jeu au-delà de l'enum `theme` — porte le type de CPA quand `theme` = 'CPA' (cf lib/tactics/procedureNature). */
   phase_cible: string | null;
   scoring: string[];
   comportements: string[];
@@ -82,7 +83,7 @@ export interface ProcedureLibraryItem extends TrainingProcedureRecord {
  * dessinés de la bibliothèque — c'est exactement le bug que ça a causé la
  * première fois que getLibraryByClub ne listait que les procédés.
  */
-export interface LibraryCard {
+export interface LibraryCard extends Classification {
   key: string;
   kind: 'procedure' | 'schematic';
   title: string;
@@ -200,28 +201,36 @@ export const trainingProceduresService = {
     const linkedSchematicIds = new Set(procedures.map((p) => p.schematic_id).filter((id): id is string => !!id));
     const orphanSchematics = schematics.filter((s) => !linkedSchematicIds.has(s.id));
 
-    const procCards: LibraryCard[] = procedures.map((p) => ({
-      key: `p:${p.id}`,
-      kind: 'procedure',
-      title: p.title,
-      bloc: p.bloc,
-      theme: p.theme,
-      folder_id: p.folder_id,
-      updated_at: p.updated_at,
-      schematic: p.schematic,
-      procedure: p,
-    }));
-    const schemaCards: LibraryCard[] = orphanSchematics.map((s) => ({
-      key: `s:${s.id}`,
-      kind: 'schematic',
-      title: s.name,
-      bloc: null,
-      theme: null,
-      folder_id: s.folder_id,
-      updated_at: s.updated_at,
-      schematic: s,
-      procedure: null,
-    }));
+    const procCards: LibraryCard[] = procedures.map((p) => {
+      const c = classify(p, p.schematic?.data);
+      return {
+        key: `p:${p.id}`,
+        kind: 'procedure',
+        title: p.title,
+        bloc: p.bloc,
+        ...c,
+        theme: c.nature === 'cpa' ? 'CPA' : p.theme,
+        folder_id: p.folder_id,
+        updated_at: p.updated_at,
+        schematic: p.schematic,
+        procedure: p,
+      };
+    });
+    const schemaCards: LibraryCard[] = orphanSchematics.map((s) => {
+      const c = classify(null, s.data);
+      return {
+        key: `s:${s.id}`,
+        kind: 'schematic',
+        title: s.name,
+        bloc: null,
+        ...c,
+        theme: c.nature === 'cpa' ? 'CPA' : null,
+        folder_id: s.folder_id,
+        updated_at: s.updated_at,
+        schematic: s,
+        procedure: null,
+      };
+    });
 
     return [...procCards, ...schemaCards].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
   },
@@ -243,19 +252,26 @@ export const trainingProceduresService = {
 
   /** Duplique un procédé (même dossier, titre suffixé) — copie indépendante, pas de lien vers le schéma d'origine. */
   async duplicateProcedure(id: string): Promise<TrainingProcedureRecord> {
-    const { data: source, error: fetchError } = await supabase
+    const { data: row, error: fetchError } = await supabase
       .from('training_procedures')
-      .select('*')
+      .select('*, schematic:schematics(data)')
       .eq('id', id)
       .single();
     if (fetchError) throw fetchError;
 
+    const { schematic, ...source } = row as unknown as TrainingProcedureRecord & { schematic: { data: unknown } | null };
     const copy = { ...source } as Partial<TrainingProcedureRecord> & { id?: string };
     delete copy.id;
     delete (copy as { created_at?: string }).created_at;
     delete (copy as { updated_at?: string }).updated_at;
     delete (copy as { share_code?: string | null }).share_code;
     copy.title = (copy.title || 'Sans titre') + ' (copie)';
+    // Sans dessin, seule la fiche dit encore que c'est un CPA, et lequel.
+    const { nature, cpaType } = classify(source, schematic?.data);
+    if (nature === 'cpa') {
+      copy.theme = 'CPA';
+      copy.phase_cible = cpaType ?? source.phase_cible;
+    }
     copy.schematic_id = null; // la copie n'hérite pas du dessin, pour ne pas laisser deux fiches pointer sur le même schéma
 
     const { data, error } = await supabase.from('training_procedures').insert([copy]).select().single();

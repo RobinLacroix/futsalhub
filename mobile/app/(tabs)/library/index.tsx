@@ -8,8 +8,10 @@ import { useResponsiveColumns } from '../../../hooks/useResponsiveColumns';
 import { Screen, Text, EmptyState } from '../../../components/ui';
 import { ProcedureCard } from '../../../components/tactics/ProcedureCard';
 import { FilterChip } from '../../../components/tactics/FilterChip';
+import { NatureFilter } from '../../../components/tactics/NatureFilter';
 import { NewFolderSheet } from '../../../components/tactics/NewFolderSheet';
 import { BLOCS, FORMATS, PHASES_DE_JEU, INTENSITES } from '../../../lib/tactics/procedureTaxonomy';
+import { matchesNature, type CpaTypeFilterValue, type NatureFilterValue } from '../../../lib/tactics/procedureNature';
 import { createFolder, getFoldersByClub, type SchematicFolderRecord } from '../../../lib/services/schematicFoldersService';
 import {
   getFullLibraryByClub,
@@ -29,10 +31,8 @@ import { deleteSchematic } from '../../../lib/services/schematicsService';
  * liée ("Sans fiche"), jamais deux bibliothèques séparées. Lecture seule côté
  * mobile — dessiner/éditer un schéma reste une tâche web (cf DrillPlayer).
  *
- * Filtre par Bloc (Échauffement/Problématisation/Situation isolée/
- * Analytique/Jeu orienté/Match libre), pas par l'ancienne catégorie de schéma
- * (entrainement/cpa/animation) — ce n'est plus le même axe côté web depuis le
- * recadrage. Une recherche active aplatit la navigation par dossier.
+ * Filtre par nature (procédés/CPA/animations, cf lib/tactics/procedureNature),
+ * puis par Bloc pour les procédés. Une recherche active aplatit la navigation par dossier.
  *
  * Recherche plein-contenu + filtres avancés + suppression (2026-09-23) —
  * miroir de app/webapp/library/page.tsx (filteredItems/handleDeleteCard).
@@ -52,6 +52,9 @@ export default function LibraryScreen() {
   const [folders, setFolders] = useState<SchematicFolderRecord[]>([]);
   const [cards, setCards] = useState<LibraryCard[]>([]);
   const [search, setSearch] = useState('');
+  // Procédés par défaut (demande de Robin 2026-09-25, miroir webapp).
+  const [nature, setNature] = useState<NatureFilterValue>('entrainement');
+  const [cpaType, setCpaType] = useState<CpaTypeFilterValue>('');
   const [activeBloc, setActiveBloc] = useState('');
   const [newFolderVisible, setNewFolderVisible] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -84,27 +87,24 @@ export default function LibraryScreen() {
   const matches = useCallback(
     (card: LibraryCard, q: string) => {
       const matchBloc = !activeBloc || card.bloc === activeBloc;
-      const matchFormat = selectedFormats.length === 0 || (!!card.procedure && selectedFormats.includes(card.procedure.type));
-      const matchPhase = selectedPhases.length === 0 || (!!card.procedure && selectedPhases.includes(card.procedure.theme));
+      const matchFormat = selectedFormats.length === 0 || (!!card.procedure && card.nature === 'entrainement' && selectedFormats.includes(card.procedure.type));
+      const matchPhase = selectedPhases.length === 0 || (!!card.theme && selectedPhases.includes(card.theme));
       const matchIntensite =
         selectedIntensites.length === 0 ||
         (!!card.procedure?.intensite && selectedIntensites.includes(card.procedure.intensite));
       const matchPrincipes =
         selectedPrincipes.length === 0 ||
         (card.procedure?.principes || []).some((x) => selectedPrincipes.includes(x));
-      // CPA masqué par défaut (demande Robin 2026-09-25, miroir webapp) :
-      // uniquement des procédés d'entraînement tant qu'on ne cherche pas
-      // spécifiquement du CPA (chip "Phase de jeu" ou recherche texte).
-      const cpaRequested = selectedPhases.includes('CPA') || q.includes('cpa');
-      const matchCPA = card.procedure?.theme !== 'CPA' || cpaRequested;
 
-      if (!matchBloc || !matchFormat || !matchPhase || !matchIntensite || !matchPrincipes || !matchCPA) return false;
+      if (!matchBloc || !matchFormat || !matchPhase || !matchIntensite || !matchPrincipes) return false;
       if (q.length === 0) return true;
 
       const p = card.procedure;
       return (
         card.title.toLowerCase().includes(q) ||
         (card.theme?.toLowerCase().includes(q) ?? false) ||
+        (card.cpaLabel?.toLowerCase().includes(q) ?? false) ||
+        (card.nature === 'animation' && 'animation'.includes(q)) ||
         (p?.objectives.toLowerCase().includes(q) ?? false) ||
         (p?.instructions?.toLowerCase().includes(q) ?? false) ||
         (p?.principes || []).some((x) => x.toLowerCase().includes(q)) ||
@@ -122,8 +122,28 @@ export default function LibraryScreen() {
   const q = search.trim().toLowerCase();
   const searching = q.length > 0;
 
-  const flatResults = useMemo(() => cards.filter((card) => matches(card, q)), [cards, matches, q]);
-  const rootCards = useMemo(() => cards.filter((card) => card.folder_id == null && matches(card, '')), [cards, matches]);
+  // Tous les filtres sauf la nature : sert aussi de base aux compteurs.
+  const candidates = useMemo(() => cards.filter((card) => matches(card, q)), [cards, matches, q]);
+  // Une recherche, les CPA et les animations s'affichent à plat, tous dossiers
+  // confondus ; sinon la racine ne liste que ce qui n'est pas rangé.
+  const pedagogicFilters = nature === 'all' || nature === 'entrainement';
+  const flat = searching || !pedagogicFilters;
+  const visibleCards = useMemo(
+    () => candidates.filter((card) => (flat || card.folder_id == null) && matchesNature(card, nature, cpaType)),
+    [candidates, flat, nature, cpaType],
+  );
+  // Bloc, format et phase ne concernent pas les CPA et les animations : remis à
+  // zéro, sinon la liste serait vide sans raison visible.
+  const handleNatureChange = (v: NatureFilterValue) => {
+    setNature(v);
+    setCpaType('');
+    if (v === 'cpa' || v === 'animation') {
+      setActiveBloc('');
+      setSelectedFormats([]);
+      setSelectedPhases([]);
+    }
+  };
+  const showAll = nature !== 'all' && candidates.length > 0 ? { label: 'Tout afficher', onPress: () => handleNatureChange('all') } : undefined;
   const folderCount = useCallback((folderId: string) => cards.filter((card) => card.folder_id === folderId).length, [cards]);
 
   const availablePrincipes = useMemo(() => {
@@ -229,12 +249,16 @@ export default function LibraryScreen() {
         />
       </View>
 
-      <View style={s.filterRow}>
-        <FilterChip active={activeBloc === ''} label="Tous" onPress={() => setActiveBloc('')} />
-        {BLOCS.map((bloc) => (
-          <FilterChip key={bloc} active={activeBloc === bloc} label={bloc} onPress={() => setActiveBloc(bloc)} />
-        ))}
-      </View>
+      <NatureFilter cards={candidates} nature={nature} cpaType={cpaType} onNatureChange={handleNatureChange} onCpaTypeChange={setCpaType} />
+
+      {pedagogicFilters && (
+        <View style={s.filterRow}>
+          <FilterChip active={activeBloc === ''} label="Tous les blocs" onPress={() => setActiveBloc('')} />
+          {BLOCS.map((bloc) => (
+            <FilterChip key={bloc} active={activeBloc === bloc} label={bloc} onPress={() => setActiveBloc(bloc)} />
+          ))}
+        </View>
+      )}
 
       <View style={s.advancedRow}>
         <Pressable
@@ -265,18 +289,22 @@ export default function LibraryScreen() {
 
       {showAdvancedFilters && (
         <View style={[s.filterPanel, { backgroundColor: c.bg.sunken, borderColor: c.border.subtle }]}>
-          <Text variant="caption" tone="tertiary" weight="600">FORMAT</Text>
-          <View style={s.chipRow}>
-            {FORMATS.map((f) => (
-              <FilterChip key={f} label={f} active={selectedFormats.includes(f)} onPress={() => toggleFilter(selectedFormats, setSelectedFormats, f)} />
-            ))}
-          </View>
-          <Text variant="caption" tone="tertiary" weight="600">PHASE DE JEU</Text>
-          <View style={s.chipRow}>
-            {PHASES_DE_JEU.map((p) => (
-              <FilterChip key={p} label={p} active={selectedPhases.includes(p)} onPress={() => toggleFilter(selectedPhases, setSelectedPhases, p)} />
-            ))}
-          </View>
+          {pedagogicFilters && (
+            <>
+              <Text variant="caption" tone="tertiary" weight="600">FORMAT</Text>
+              <View style={s.chipRow}>
+                {FORMATS.map((f) => (
+                  <FilterChip key={f} label={f} active={selectedFormats.includes(f)} onPress={() => toggleFilter(selectedFormats, setSelectedFormats, f)} />
+                ))}
+              </View>
+              <Text variant="caption" tone="tertiary" weight="600">PHASE DE JEU</Text>
+              <View style={s.chipRow}>
+                {PHASES_DE_JEU.filter((p) => p !== 'CPA').map((p) => (
+                  <FilterChip key={p} label={p} active={selectedPhases.includes(p)} onPress={() => toggleFilter(selectedPhases, setSelectedPhases, p)} />
+                ))}
+              </View>
+            </>
+          )}
           <Text variant="caption" tone="tertiary" weight="600">INTENSITÉ</Text>
           <View style={s.chipRow}>
             {INTENSITES.map((i) => (
@@ -301,12 +329,12 @@ export default function LibraryScreen() {
         </View>
       )}
 
-      {searching ? (
-        flatResults.length === 0 ? (
-          <EmptyState icon="search-outline" title="Aucun résultat" description="Essaie un autre titre ou une autre phase de jeu." />
+      {flat ? (
+        visibleCards.length === 0 ? (
+          <EmptyState icon="search-outline" title="Aucun résultat" description={searching ? 'Essaie un autre titre ou une autre phase de jeu.' : 'Rien ne correspond à ces filtres.'} action={showAll} />
         ) : (
           <View style={s.grid} onLayout={onGridLayout}>
-            {flatResults.map((card) => (
+            {visibleCards.map((card) => (
               <ProcedureCard key={card.key} card={card} width={cardWidth} onPress={() => openCard(card)} onDelete={() => handleDeleteCard(card)} />
             ))}
           </View>
@@ -346,16 +374,17 @@ export default function LibraryScreen() {
           <View style={s.sectionHead}>
             <Text variant="headline">Sans dossier</Text>
           </View>
-          {rootCards.length === 0 ? (
+          {visibleCards.length === 0 ? (
             <EmptyState
               icon="albums-outline"
-              title="Aucun procédé"
-              description="Les procédés et schémas créés sur le site FutsalHub apparaîtront ici."
+              title={showAll ? 'Rien pour ce filtre' : 'Aucun procédé'}
+              description={showAll ? 'D\'autres contenus existent hors de ce filtre.' : 'Les procédés et schémas créés sur le site FutsalHub apparaîtront ici.'}
+              action={showAll}
               compact
             />
           ) : (
             <View style={s.grid} onLayout={onGridLayout}>
-              {rootCards.map((card) => (
+              {visibleCards.map((card) => (
                 <ProcedureCard key={card.key} card={card} width={cardWidth} onPress={() => openCard(card)} onDelete={() => handleDeleteCard(card)} />
               ))}
             </View>

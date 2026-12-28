@@ -2663,21 +2663,76 @@
   }
 
   // ---- meta binding ----
+  // Types de CPA : memes valeurs que CPA_TYPES / CPA_LEGACY dans
+  // lib/tactics/procedureNature.ts (web et mobile), a garder synchronisees —
+  // stockees dans drill.meta.subcategory ET dans la fiche (phase_cible).
+  var CPA_TYPES = ["Corner", "Touche offensive", "Touche sortie de pression", "Coup franc", "Relance gardien"];
+  var CPA_LEGACY = { "Corner off": "Corner", "Touche Off": "Touche offensive", "Sortie de pression GB": "Relance gardien" };
+  function cpaTypeOf(raw) {
+    if (!raw) return "";
+    return CPA_TYPES.indexOf(raw) !== -1 ? raw : (CPA_LEGACY[raw] || "");
+  }
   var SUBCATS = {
-    cpa: ["Corner off", "Touche Off", "Touche Milieu", "Touche sortie de pression", "Sortie de pression GB", "Coup franc"],
+    cpa: CPA_TYPES,
     animation: ["Animation off sortie de press", "Animation off finition", "Animation off Powerplay", "Animation Off 4v3", "Animation Off Transition"]
   };
-  function refreshSubcategoryOptions(preserveValue) {
+  // Un procede d'entrainement dont la phase de jeu est "CPA" a aussi un type.
+  function subcatKey() {
     var cat = drill.meta.category || "entrainement";
+    return cat === "entrainement" && embeddedProcedure && embeddedProcedure.theme === "CPA" ? "cpa" : cat;
+  }
+  function refreshSubcategoryOptions(preserveValue) {
+    var cat = subcatKey();
     var wrap = document.getElementById("mSubcategoryField");
     var sel = document.getElementById("mSubcategory");
     var list = SUBCATS[cat];
     if (!list) { wrap.style.display = "none"; drill.meta.subcategory = ""; return; }
     wrap.style.display = "";
     sel.innerHTML = "";
+    wrap.querySelector("label").textContent = cat === "cpa" ? "Type de CPA" : "Sous-catégorie";
+    if (cat === "cpa") {
+      // Jamais de type choisi a la place du coach : sans valeur connue, on
+      // affiche "a preciser", avec l'ancien libelle s'il n'a pas d'equivalent.
+      var raw = preserveValue ? (drill.meta.subcategory || "") : "";
+      var type = cpaTypeOf(raw);
+      var isOld = raw && !type && SUBCATS.animation.indexOf(raw) === -1;
+      var ph = document.createElement("option"); ph.value = isOld ? raw : "";
+      ph.textContent = isOld ? "À préciser (ancien : " + raw + ")" : "À préciser…";
+      sel.appendChild(ph);
+      list.forEach(function (label) { var o = document.createElement("option"); o.value = label; o.textContent = label; sel.appendChild(o); });
+      drill.meta.subcategory = type || (isOld ? raw : "");
+      sel.value = drill.meta.subcategory;
+      return;
+    }
     list.forEach(function (label) { var o = document.createElement("option"); o.value = label; o.textContent = label; sel.appendChild(o); });
     var want = preserveValue && list.indexOf(drill.meta.subcategory) !== -1 ? drill.meta.subcategory : list[0];
     sel.value = want; drill.meta.subcategory = want;
+  }
+  // La fiche liee suit la categorie du schema. Sans ca, un CPA gardait les
+  // valeurs du brouillon ("Exercice" / "Offensif"), dont les champs sont
+  // masques pour un CPA : mauvais classement, et invisible (2026-12-28).
+  function syncProcedureNature() {
+    if (!embeddedProcedure) return;
+    if (drill.meta.category === "cpa") embeddedProcedure.theme = "CPA";
+    if (embeddedProcedure.theme === "CPA") {
+      var type = cpaTypeOf(drill.meta.subcategory);
+      if (type) embeddedProcedure.phase_cible = type;
+      else if (cpaTypeOf(embeddedProcedure.phase_cible)) embeddedProcedure.phase_cible = null;
+    } else if (cpaTypeOf(embeddedProcedure.phase_cible)) embeddedProcedure.phase_cible = null;
+  }
+  function setCategory(cat) {
+    var wasCpa = drill.meta.category === "cpa";
+    drill.meta.category = cat;
+    // On quitte le CPA : la phase "CPA" posee par syncProcedureNature n'a plus lieu d'etre.
+    if (wasCpa && cat !== "cpa" && embeddedProcedure && embeddedProcedure.theme === "CPA") embeddedProcedure.theme = "Offensif";
+    if (cat === "cpa" && embeddedProcedure) embeddedProcedure.theme = "CPA";
+    refreshSubcategoryOptions(false); syncProcedureNature(); renderProcedureChips(); applyCategoryVisibility();
+  }
+  // Fiche sans schema : le terrain vierge prend la nature de la fiche, pas
+  // celle du dernier dessin ouvert (resetCanvas ne touche pas a drill.meta).
+  function setCategoryFromProcedure() {
+    drill.meta.category = embeddedProcedure && embeddedProcedure.theme === "CPA" ? "cpa" : "entrainement";
+    drill.meta.subcategory = "";
   }
   // Champs de conception pedagogique (phase/objectif/effectif/scoring/mecanismes/leviers) :
   // pertinents pour un procede d'entrainement, pas pour un CPA (combinaison sur coup de pied arrete).
@@ -2701,7 +2756,7 @@
     return {
       id: null, title: "", bloc: null, type: "Exercice", theme: "Offensif", intensite: null,
       principes: [], rapport_numerique: null, objectives: "", instructions: "",
-      min_players: null, duration_minutes: null,
+      min_players: null, duration_minutes: null, phase_cible: null,
       scoring: [], comportements: [], mecanismes: [], variables_plus: [], variables_moins: [],
       schematic_id: null
     };
@@ -2742,7 +2797,7 @@
     if (!embeddedProcedure) return;
     renderChipGroup("mBlocChips", TAXO_BLOC, embeddedProcedure.bloc, function (v) { embeddedProcedure.bloc = v; });
     renderChipGroup("mFormatChips", TAXO_FORMAT, embeddedProcedure.type, function (v) { embeddedProcedure.type = v; });
-    renderChipGroup("mPhaseDeJeuChips", TAXO_PHASE, embeddedProcedure.theme, function (v) { embeddedProcedure.theme = v; });
+    renderChipGroup("mPhaseDeJeuChips", TAXO_PHASE, embeddedProcedure.theme, function (v) { embeddedProcedure.theme = v; refreshSubcategoryOptions(true); syncProcedureNature(); });
     renderChipGroup("mIntensiteChips", TAXO_INTENSITE, embeddedProcedure.intensite, function (v) {
       embeddedProcedure.intensite = embeddedProcedure.intensite === v ? null : v;
     });
@@ -2763,8 +2818,8 @@
   }
 
   function bindMeta() {
-    document.getElementById("mCategory").addEventListener("change", function (e) { drill.meta.category = e.target.value; refreshSubcategoryOptions(false); applyCategoryVisibility(); syncJSON(); });
-    document.getElementById("mSubcategory").addEventListener("change", function (e) { drill.meta.subcategory = e.target.value; syncJSON(); });
+    document.getElementById("mCategory").addEventListener("change", function (e) { setCategory(e.target.value); syncJSON(); });
+    document.getElementById("mSubcategory").addEventListener("change", function (e) { drill.meta.subcategory = e.target.value; syncProcedureNature(); syncJSON(); });
 
     document.getElementById("mTitle").addEventListener("input", function (e) {
       if (embeddedProcedure) embeddedProcedure.title = e.target.value;
@@ -2806,6 +2861,7 @@
   // sauvegarde reussie du schema (handler SAVED) — pas de bouton separe.
   function sendProcedureSave(extraPatch) {
     if (!embedded || !embeddedDrillId || !embeddedProcedure) return;
+    syncProcedureNature();
     var patch = Object.assign({}, embeddedProcedure, extraPatch || {});
     delete patch.id;
     window.parent.postMessage(
@@ -2822,10 +2878,12 @@
       : "Remplis les champs puis enregistre le schéma (bouton « Enregistrer ») pour créer la fiche.";
   }
   function fillMeta() {
+    if (embedded && !embeddedProcedure) embeddedProcedure = makeEmptyProcedureDraft();
+    // Le type corrige sur la fiche (bibliotheque web, mobile) prime sur celui du dessin.
+    if (subcatKey() === "cpa" && embeddedProcedure && cpaTypeOf(embeddedProcedure.phase_cible)) drill.meta.subcategory = cpaTypeOf(embeddedProcedure.phase_cible);
     document.getElementById("mCategory").value = drill.meta.category || "entrainement";
     refreshSubcategoryOptions(true);
     applyCategoryVisibility();
-    if (embedded && !embeddedProcedure) embeddedProcedure = makeEmptyProcedureDraft();
     var p = embeddedProcedure || makeEmptyProcedureDraft();
     document.getElementById("mTitle").value = p.title || drill.meta.title || "";
     document.getElementById("mDescription").value = p.instructions || "";
@@ -2994,6 +3052,8 @@
   // libTeam : "" = toutes les equipes, sinon un nom d'equipe exact (cf
   // renderTeamFilters) — bibliotheque club-wide, filtre "cree par".
   var libQuery = "", libCat = "", libTeam = "", libFolder = null;
+  // Nature (entrainement/cpa/animation, "" = tout) et type de CPA ("" = tous, "none" = a preciser).
+  var libNature = "", libCpaType = "";
 
   // ---- acces bibliotheque unifie : DrillStore (standalone) ou
   // embeddedLibrary (embarque, donnees reelles Supabase) ----
@@ -3005,7 +3065,8 @@
   // Match libre) pour une carte procede ; un schema sans fiche n'a pas de
   // bloc, affiche "Sans fiche". Categorie du schema lui-meme
   // (entrainement/cpa/animation) reste un reglage du schema, sans rapport
-  // avec ce filtre de bibliotheque (cf mCategory/applyCategoryVisibility).
+  // avec ce filtre par bloc (cf mCategory/applyCategoryVisibility) ; il
+  // alimente le filtre par nature, calcule par le parent (card.nature).
   function libListDrills() {
     if (embedded) {
       return embeddedLibrary.procedures.map(function (card) {
@@ -3016,7 +3077,9 @@
           schematicId: sch ? sch.id : null,
           updatedAt: card.updated_at ? +new Date(card.updated_at) : 0,
           title: card.title || "", theme: card.theme || "",
-          category: card.kind === "schematic" ? "Sans fiche" : (card.bloc || "Jeu orienté"), subcategory: "",
+          category: card.nature === "cpa" ? "CPA" : card.nature === "animation" ? "Animation" : card.kind === "schematic" ? "Sans fiche" : (card.bloc || "Jeu orienté"),
+          subcategory: card.nature === "cpa" ? (card.cpaLabel || "à préciser") : "",
+          nature: card.nature || "entrainement", cpaType: card.cpaType || null,
           dureeMin: (proc && proc.duration_minutes) || 0, nbJoueurs: (proc && proc.min_players) || 0,
           keyframes: (sch && sch.data && sch.data.keyframes && sch.data.keyframes.length) || 0,
           folderId: card.folder_id || null,
@@ -3025,7 +3088,10 @@
         };
       }).sort(function (a, b) { return b.updatedAt - a.updatedAt; });
     }
-    return (window.DrillStore && DrillStore.listDrills()) || [];
+    return ((window.DrillStore && DrillStore.listDrills()) || []).map(function (d) {
+      d.nature = d.category || "entrainement"; d.cpaType = d.nature === "cpa" ? cpaTypeOf(d.subcategory) || null : null;
+      return d;
+    });
   }
   function libListFolders() {
     if (embedded) return embeddedLibrary.folders.map(function (f) { return { id: f.id, name: f.name }; });
@@ -3120,6 +3186,7 @@
         embeddedDrillId = rec.schematicId;
       } else {
         resetCanvas();
+        setCategoryFromProcedure();
         drill.meta.title = embeddedProcedure.title || "";
         embeddedDrillId = null;
       }
@@ -3193,6 +3260,8 @@
     return cat || "Jeu orienté";
   }
   function libMatches(it) {
+    if (libNature && it.nature !== libNature) return false;
+    if (libNature === "cpa" && libCpaType && (it.cpaType || "none") !== libCpaType) return false;
     if (libCat && (it.category || "entrainement") !== libCat) return false;
     if (libTeam && (it.teamName || "") !== libTeam) return false;
     if (libFolder !== null && (it.folderId || "") !== libFolder) return false;
@@ -3318,7 +3387,7 @@
       t.textContent = it.title || "(sans titre)"; t.title = it.title || "";
       meta.appendChild(t);
       var bits = [];
-      if (it.theme) bits.push(it.theme);
+      if (it.theme && it.nature !== "cpa") bits.push(it.theme);
       if (it.nbJoueurs) bits.push(it.nbJoueurs + " j.");
       if (it.dureeMin) bits.push(it.dureeMin + " min");
       bits.push(it.keyframes + " étape" + (it.keyframes > 1 ? "s" : ""));
@@ -3368,7 +3437,33 @@
       grid.appendChild(card);
     });
   }
+  // Ligne "nature" (+ types quand CPA est choisi). Les blocs pedagogiques ne
+  // concernent que les procedes : masques et remis a zero pour CPA/animations.
+  function renderNatureFilters() {
+    function fill(id, options, current, onPick) {
+      var box = document.getElementById(id); if (!box) return;
+      box.innerHTML = "";
+      options.forEach(function (o) {
+        var b = document.createElement("button");
+        b.type = "button"; b.className = "lib-chip" + (o[0] === current ? " active" : ""); b.textContent = o[1];
+        b.setAttribute("aria-pressed", o[0] === current ? "true" : "false");
+        b.addEventListener("click", function () { onPick(o[0]); renderNatureFilters(); renderLibraryGrid(); });
+        box.appendChild(b);
+      });
+    }
+    fill("libNatureFilters", [["", "Tout"], ["entrainement", "Procédés"], ["cpa", "CPA"], ["animation", "Animations"]], libNature, function (v) {
+      libNature = v; libCpaType = "";
+      if (v === "cpa" || v === "animation") {
+        libCat = "";
+        Array.prototype.forEach.call(document.querySelectorAll("#libFilters .lib-chip"), function (b) { b.classList.toggle("active", !b.getAttribute("data-cat")); });
+      }
+    });
+    fill("libCpaFilters", [["", "Tous les types"]].concat(CPA_TYPES.map(function (t) { return [t, t]; }), [["none", "À préciser"]]), libCpaType, function (v) { libCpaType = v; });
+    document.getElementById("libCpaFilters").style.display = libNature === "cpa" ? "" : "none";
+    document.getElementById("libFilters").style.display = libNature === "cpa" || libNature === "animation" ? "none" : "";
+  }
   function openLibrary() {
+    renderNatureFilters();
     document.getElementById("libOverlay").classList.remove("hidden");
     renderFolderList(); renderLibraryGrid();
     var s = document.getElementById("libSearch"); if (s) s.focus();
@@ -5936,6 +6031,7 @@
         embeddedDrillId = msg.drillId || null;
         embeddedProcedure = seedMecanismesFromInstructions(msg.procedure || null);
         if (msg.drill) { applyDrill(msg.drill); currentDrillId = embeddedDrillId; }
+        else if (embeddedProcedure) setCategoryFromProcedure();
         applyEmbeddedContext(msg);
         fillMeta();
         render(); syncJSON();

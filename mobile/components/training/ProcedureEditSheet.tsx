@@ -3,6 +3,7 @@ import { View, Pressable, Alert } from 'react-native';
 import { makeStyles } from '../../contexts/ThemeContext';
 import { Sheet, Field, Input, ChipGroup, Text, Button, IconButton } from '../ui';
 import { BLOCS, FORMATS, PHASES_DE_JEU, INTENSITES } from '../../lib/tactics/procedureTaxonomy';
+import { CPA_TYPES, classify, phaseCibleFor, type CpaType } from '../../lib/tactics/procedureNature';
 import {
   updateProcedure,
   type TrainingProcedureRecord,
@@ -12,6 +13,7 @@ import {
 const BLOC_OPTIONS = [{ value: '', label: 'Aucun' }, ...BLOCS.map((v) => ({ value: v, label: v }))] as const;
 const FORMAT_OPTIONS = FORMATS.map((v) => ({ value: v, label: v }));
 const PHASE_OPTIONS = PHASES_DE_JEU.map((v) => ({ value: v, label: v }));
+const CPA_TYPE_OPTIONS = CPA_TYPES.map((v) => ({ value: v, label: v }));
 const INTENSITE_OPTIONS = [{ value: '', label: 'Aucune' }, ...INTENSITES.map((v) => ({ value: v, label: v }))] as const;
 
 /**
@@ -26,11 +28,14 @@ export function ProcedureEditSheet({
   visible,
   onClose,
   procedure,
+  drill,
   onSaved,
 }: {
   visible: boolean;
   onClose: () => void;
   procedure: TrainingProcedureRecord;
+  /** Dessin lié (schematics.data) : un schéma CPA impose la nature de la fiche. */
+  drill: unknown;
   onSaved: (p: TrainingProcedureRecord) => void;
 }) {
   const s = useStyles();
@@ -38,6 +43,11 @@ export function ProcedureEditSheet({
   const [bloc, setBloc] = useState(procedure.bloc || '');
   const [type, setType] = useState(procedure.type);
   const [phase, setPhase] = useState(procedure.theme);
+  const { drillIsCpa } = classify(null, drill);
+  const isCpa = drillIsCpa || phase === 'CPA';
+  const [pickedCpaType, setCpaType] = useState<CpaType | null>(null);
+  // Tant que rien n'est choisi ici : le type de la fiche, sinon celui du schéma lié.
+  const cpaType = pickedCpaType ?? classify({ theme: 'CPA', phase_cible: procedure.phase_cible }, drill).cpaType;
   const [intensite, setIntensite] = useState(procedure.intensite || '');
   const [principes, setPrincipes] = useState<string[]>(procedure.principes ?? []);
   const [principeDraft, setPrincipeDraft] = useState('');
@@ -62,7 +72,14 @@ export function ProcedureEditSheet({
 
   const handleSave = async () => {
     const hasMeca = mecanismes.some((m) => m.regle.trim());
-    if (!title.trim() || !objectives.trim() || !hasMeca) {
+    // Un CPA n'a ni objectif ni mécanisme inducteur dans l'éditeur : les exiger
+    // ici rendrait sa fiche impossible à enregistrer.
+    if (isCpa) {
+      if (!title.trim() || !cpaType) {
+        Alert.alert('Champs manquants', 'Renseigne le titre et le type de CPA.');
+        return;
+      }
+    } else if (!title.trim() || !objectives.trim() || !hasMeca) {
       Alert.alert('Champs manquants', 'Renseigne le titre, les objectifs et au moins une règle avec mécanisme inducteur.');
       return;
     }
@@ -72,7 +89,8 @@ export function ProcedureEditSheet({
         title: title.trim(),
         bloc: bloc || null,
         type,
-        theme: phase,
+        theme: isCpa ? 'CPA' : phase,
+        phase_cible: phaseCibleFor(isCpa, cpaType, procedure.phase_cible),
         intensite: (intensite || null) as TrainingProcedureRecord['intensite'],
         principes,
         rapport_numerique: rapportNumerique.trim() || null,
@@ -103,12 +121,21 @@ export function ProcedureEditSheet({
       <Field label="Bloc">
         <ChipGroup label="Bloc" options={BLOC_OPTIONS} value={bloc} onChange={setBloc} />
       </Field>
-      <Field label="Format">
-        <ChipGroup label="Format" options={FORMAT_OPTIONS} value={type} onChange={setType} />
-      </Field>
-      <Field label="Phase de jeu">
-        <ChipGroup label="Phase de jeu" options={PHASE_OPTIONS} value={phase} onChange={setPhase} />
-      </Field>
+      {!isCpa && (
+        <Field label="Format">
+          <ChipGroup label="Format" options={FORMAT_OPTIONS} value={type} onChange={setType} />
+        </Field>
+      )}
+      {!drillIsCpa && (
+        <Field label="Phase de jeu">
+          <ChipGroup label="Phase de jeu" options={PHASE_OPTIONS} value={phase} onChange={setPhase} />
+        </Field>
+      )}
+      {isCpa && (
+        <Field label="Type de CPA">
+          <ChipGroup<CpaType | ''> label="Type de CPA" options={CPA_TYPE_OPTIONS} value={cpaType ?? ''} onChange={(v) => v && setCpaType(v)} />
+        </Field>
+      )}
       <Field label="Niveau d'intensité">
         <ChipGroup label="Niveau d'intensité" options={INTENSITE_OPTIONS} value={intensite} onChange={setIntensite} />
       </Field>

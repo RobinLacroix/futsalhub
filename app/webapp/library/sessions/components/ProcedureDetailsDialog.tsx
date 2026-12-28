@@ -5,6 +5,8 @@ import { Clock, Users, X } from 'lucide-react';
 import { schematicsService, type SchematicRecord } from '@/lib/services/schematicsService';
 import type { TrainingProcedureRecord } from '@/lib/services/trainingProceduresService';
 import { SchematicAnimatedPlayer } from '../../components/SchematicAnimatedPlayer';
+import { NatureBadges } from '../../components/NatureBadges';
+import { classify } from '@/lib/tactics/procedureNature';
 import { BlocBadge, TaxoBadge, FORMATS, PHASES_DE_JEU, INTENSITES } from '../../components/taxonomy';
 
 const T = {
@@ -56,6 +58,7 @@ export function ProcedureDetailsDialog({
     return () => { cancelled = true; };
   }, [procedure.schematic_id]);
 
+  const classification = classify(procedure, schematic?.data);
   const principesList = procedure.principes && procedure.principes.length > 0
     ? procedure.principes
     : procedure.principe ? [procedure.principe] : [];
@@ -75,8 +78,9 @@ export function ProcedureDetailsDialog({
               </h2>
               <div className="mt-2 flex flex-wrap gap-2 items-center">
                 <BlocBadge bloc={procedure.bloc} />
-                <TaxoBadge list={FORMATS} value={procedure.type} />
-                <TaxoBadge list={PHASES_DE_JEU} value={procedure.theme} />
+                <NatureBadges item={classification} />
+                {classification.nature === 'entrainement' && <TaxoBadge list={FORMATS} value={procedure.type} />}
+                {classification.nature !== 'cpa' && <TaxoBadge list={PHASES_DE_JEU} value={procedure.theme} />}
                 <TaxoBadge list={INTENSITES} value={procedure.intensite} />
                 {principesList.map((p) => (
                   <span

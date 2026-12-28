@@ -1131,9 +1131,11 @@
     <input class="lib-search" id="libSearch" type="search" placeholder="Rechercher un titre, un thème, une équipe…" aria-label="Rechercher" />
     <button id="libCloseBtn" title="Fermer (Échap)">Fermer</button>
   </div>
-  <!-- Bloc pedagogique du procede (place dans la seance) — remplace
-       l'ancien filtre par categorie de schema (entrainement/cpa/animation,
-       qui reste un reglage du dessin lui-meme, pas de la bibliotheque). -->
+  <!-- Nature (procede/CPA/animation) puis type de CPA : remplies par
+       renderNatureFilters (editor.js). -->
+  <div class="lib-filters" id="libNatureFilters" role="group" aria-label="Nature"></div>
+  <div class="lib-filters" id="libCpaFilters" role="group" aria-label="Type de CPA" style="display:none"></div>
+  <!-- Bloc pedagogique du procede (place dans la seance). -->
   <div class="lib-filters" id="libFilters">
     <button class="lib-chip active" data-cat="">Tous</button>
     <button class="lib-chip" data-cat="Échauffement">Échauffement</button>
@@ -1164,6 +1166,6 @@
 <script src="gif-encoder.js?v=117"></script>
 <script src="render-core.js?v=139"></script>
 <script src="store.js?v=130"></script>
-<script src="editor.js?v=154"></script>
+<script src="editor.js?v=155"></script>
 </body>
 </html>

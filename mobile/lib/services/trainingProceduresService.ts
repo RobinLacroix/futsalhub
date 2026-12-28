@@ -1,5 +1,6 @@
 import { supabase } from '../supabase';
 import { getSchematicsByClub, type SchematicRecord } from './schematicsService';
+import { classify, type Classification } from '../tactics/procedureNature';
 
 /**
  * Miroir mobile de lib/services/trainingProceduresService.ts (web) — même
@@ -50,6 +51,8 @@ export interface TrainingProcedureRecord {
   phase: string | null;
   rapport_numerique: string | null;
   intensite: TrainingProcedureIntensite | null;
+  /** Précision de la phase de jeu — porte le type de CPA quand `theme` = 'CPA' (cf lib/tactics/procedureNature). */
+  phase_cible: string | null;
   scoring: string[];
   comportements: string[];
   mecanismes: MecanismeInducteur[];
@@ -112,7 +115,7 @@ export interface ProcedureLibraryItem extends TrainingProcedureRecord {
  * existent, masquer les schémas orphelins les ferait disparaître de la
  * bibliothèque mobile alors qu'ils sont bien là côté web.
  */
-export interface LibraryCard {
+export interface LibraryCard extends Classification {
   key: string;
   kind: 'procedure' | 'schematic';
   title: string;
@@ -149,28 +152,36 @@ export async function getFullLibraryByClub(clubId: string): Promise<LibraryCard[
   );
   const orphanSchematics = schematics.filter((s) => !linkedSchematicIds.has(s.id));
 
-  const procCards: LibraryCard[] = procedures.map((p) => ({
-    key: `p:${p.id}`,
-    kind: 'procedure',
-    title: p.title,
-    bloc: p.bloc,
-    theme: p.theme,
-    folder_id: p.folder_id,
-    updated_at: p.updated_at,
-    schematic: p.schematic,
-    procedure: p,
-  }));
-  const schemaCards: LibraryCard[] = orphanSchematics.map((s) => ({
-    key: `s:${s.id}`,
-    kind: 'schematic',
-    title: s.name,
-    bloc: null,
-    theme: null,
-    folder_id: s.folder_id,
-    updated_at: s.updated_at,
-    schematic: s,
-    procedure: null,
-  }));
+  const procCards: LibraryCard[] = procedures.map((p) => {
+    const c = classify(p, p.schematic?.data);
+    return {
+      key: `p:${p.id}`,
+      kind: 'procedure',
+      title: p.title,
+      bloc: p.bloc,
+      ...c,
+      theme: c.nature === 'cpa' ? 'CPA' : p.theme,
+      folder_id: p.folder_id,
+      updated_at: p.updated_at,
+      schematic: p.schematic,
+      procedure: p,
+    };
+  });
+  const schemaCards: LibraryCard[] = orphanSchematics.map((s) => {
+    const c = classify(null, s.data);
+    return {
+      key: `s:${s.id}`,
+      kind: 'schematic',
+      title: s.name,
+      bloc: null,
+      ...c,
+      theme: c.nature === 'cpa' ? 'CPA' : null,
+      folder_id: s.folder_id,
+      updated_at: s.updated_at,
+      schematic: s,
+      procedure: null,
+    };
+  });
 
   return [...procCards, ...schemaCards].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
 }

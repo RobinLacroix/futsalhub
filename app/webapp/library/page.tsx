@@ -26,6 +26,18 @@ import {
 import { supabase } from '@/lib/supabaseClient';
 import { SchematicAnimatedPlayer } from './components/SchematicAnimatedPlayer';
 import { BLOCS, FORMATS, PHASES_DE_JEU, INTENSITES, TaxoBadge, BlocBadge, type TaxoStyle } from './components/taxonomy';
+import { NatureFilter } from './components/NatureFilter';
+import { NatureBadges } from './components/NatureBadges';
+import { CpaTypeField } from './components/CpaTypeField';
+import {
+  CPA_UNTYPED,
+  classify,
+  matchesNature,
+  phaseCibleFor,
+  type CpaType,
+  type CpaTypeFilterValue,
+  type NatureFilterValue,
+} from '@/lib/tactics/procedureNature';
 import { useActiveTeam } from '../hooks/useActiveTeam';
 import { schematicsService, type SchematicRecord } from '@/lib/services/schematicsService';
 import { schematicFoldersService, type SchematicFolderRecord } from '@/lib/services/schematicFoldersService';
@@ -119,6 +131,8 @@ interface TrainingProcedure {
   phase?: string | null;
   rapport_numerique?: string | null;
   intensite?: string | null;
+  /** Type de CPA quand theme = 'CPA' (cf lib/tactics/procedureNature). */
+  phase_cible?: string | null;
   scoring?: string[] | null;
   comportements?: string[] | null;
   mecanismes?: MecanismeInducteur[] | null;
@@ -565,6 +579,11 @@ function ProcedureDrawer({
   const [selectedSchematic, setSelectedSchematic] = useState<SchematicRecord | null>(null);
   const [showSchematicPicker, setShowSchematicPicker] = useState(false);
   const [principeDraft, setPrincipeDraft] = useState('');
+  const { drillIsCpa } = classify(null, selectedSchematic?.data);
+  const isCpa = drillIsCpa || form.theme === 'CPA';
+  const [pickedCpaType, setCpaType] = useState<CpaType | null>(null);
+  // Tant que rien n'est choisi ici : le type de la fiche, sinon celui du schéma lié.
+  const cpaType = pickedCpaType ?? classify({ theme: 'CPA', phase_cible: editing?.phase_cible }, selectedSchematic?.data).cpaType;
 
   const set = <K extends keyof ProcedureForm>(k: K, v: ProcedureForm[K]) =>
     setForm((prev) => ({ ...prev, [k]: v }));
@@ -584,11 +603,18 @@ function ProcedureDrawer({
 
   const handleSave = async () => {
     const hasMeca = form.mecanismes.some((m) => m.regle.trim());
-    if (!form.title.trim() || !form.objectives.trim() || !hasMeca) {
+    // Un CPA n'a ni objectif ni mécanisme inducteur dans l'éditeur : les exiger
+    // ici rendrait sa fiche impossible à enregistrer.
+    if (isCpa) {
+      if (!form.title.trim() || !cpaType) {
+        setSaveError('Renseignez le titre et le type de CPA.');
+        return;
+      }
+    } else if (!form.title.trim() || !form.objectives.trim() || !hasMeca) {
       setSaveError('Renseignez le titre, les objectifs et au moins une règle avec mécanisme inducteur.');
       return;
     }
-    if (!form.type || !form.theme) {
+    if (!isCpa && (!form.type || !form.theme)) {
       setSaveError('Renseignez le format et la phase de jeu.');
       return;
     }
@@ -616,8 +642,10 @@ function ProcedureDrawer({
           .map((m) => ({ regle: m.regle.trim(), induit: m.induit.trim() })),
         variables_plus: form.variables_plus.filter((v) => v.trim()),
         variables_moins: form.variables_moins.filter((v) => v.trim()),
-        type: form.type as TrainingProcedureType,
-        theme: form.theme as TrainingProcedureTheme,
+        // `type` est obligatoire en base ; jamais affiché pour un CPA.
+        type: (form.type || 'Exercice') as TrainingProcedureType,
+        theme: (isCpa ? 'CPA' : form.theme) as TrainingProcedureTheme,
+        phase_cible: phaseCibleFor(isCpa, cpaType, editing?.phase_cible),
         bloc: form.bloc || null,
         principe: form.principes[0] || null, // compat lecture des fiches pré-migration
         principes: form.principes,
@@ -721,61 +749,67 @@ function ProcedureDrawer({
             </div>
           </div>
 
-          {/* Format */}
-          <div>
-            <label style={{ color: T.text }} className="block text-sm font-medium mb-2">
-              Format *
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {FORMATS.map((f) => {
-                const active = form.type === f.value;
-                return (
-                  <button
-                    key={f.value}
-                    type="button"
-                    onClick={() => set('type', f.value)}
-                    style={{
-                      backgroundColor: active ? f.bg : T.cardBg,
-                      color: active ? f.color : T.textMuted,
-                      border: `1.5px solid ${active ? f.color : T.border}`,
-                      fontWeight: active ? 600 : 400,
-                    }}
-                    className="px-3 py-1 rounded-full text-xs transition-all hover:opacity-80"
-                  >
-                    {f.value}
-                  </button>
-                );
-              })}
+          {/* Format — sans objet pour un CPA */}
+          {!isCpa && (
+            <div>
+              <label style={{ color: T.text }} className="block text-sm font-medium mb-2">
+                Format *
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {FORMATS.map((f) => {
+                  const active = form.type === f.value;
+                  return (
+                    <button
+                      key={f.value}
+                      type="button"
+                      onClick={() => set('type', f.value)}
+                      style={{
+                        backgroundColor: active ? f.bg : T.cardBg,
+                        color: active ? f.color : T.textMuted,
+                        border: `1.5px solid ${active ? f.color : T.border}`,
+                        fontWeight: active ? 600 : 400,
+                      }}
+                      className="px-3 py-1 rounded-full text-xs transition-all hover:opacity-80"
+                    >
+                      {f.value}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
 
-          {/* Phase de jeu */}
-          <div>
-            <label style={{ color: T.text }} className="block text-sm font-medium mb-2">
-              Phase de jeu *
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {PHASES_DE_JEU.map((p) => {
-                const active = form.theme === p.value;
-                return (
-                  <button
-                    key={p.value}
-                    type="button"
-                    onClick={() => set('theme', p.value)}
-                    style={{
-                      backgroundColor: active ? p.bg : T.cardBg,
-                      color: active ? p.color : T.textMuted,
-                      border: `1.5px solid ${active ? p.color : T.border}`,
-                      fontWeight: active ? 600 : 400,
-                    }}
-                    className="px-3 py-1 rounded-full text-xs transition-all hover:opacity-80"
-                  >
-                    {p.value}
-                  </button>
-                );
-              })}
+          {/* Phase de jeu — imposée par le schéma quand il est lui-même un CPA */}
+          {!drillIsCpa && (
+            <div>
+              <label style={{ color: T.text }} className="block text-sm font-medium mb-2">
+                Phase de jeu *
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {PHASES_DE_JEU.map((p) => {
+                  const active = form.theme === p.value;
+                  return (
+                    <button
+                      key={p.value}
+                      type="button"
+                      onClick={() => set('theme', p.value)}
+                      style={{
+                        backgroundColor: active ? p.bg : T.cardBg,
+                        color: active ? p.color : T.textMuted,
+                        border: `1.5px solid ${active ? p.color : T.border}`,
+                        fontWeight: active ? 600 : 400,
+                      }}
+                      className="px-3 py-1 rounded-full text-xs transition-all hover:opacity-80"
+                    >
+                      {p.value}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
+
+          {isCpa && <CpaTypeField value={cpaType} onChange={setCpaType} fromDrill={drillIsCpa} />}
 
           {/* Intensité */}
           <div>
@@ -884,7 +918,7 @@ function ProcedureDrawer({
           {/* Objectifs */}
           <div>
             <label style={{ color: T.text }} className="block text-sm font-medium mb-1">
-              Objectifs *
+              {isCpa ? 'Objectifs' : 'Objectifs *'}
             </label>
             <textarea
               value={form.objectives}
@@ -899,7 +933,7 @@ function ProcedureDrawer({
           {/* Mécanismes inducteurs — même champ que le panneau "Séance & données"
               de l'éditeur tactique (mecanismesList), cf bug signalé 2026-09-22. */}
           <MecanismesEditor
-            label="Règles avec mécanisme inducteur *"
+            label={isCpa ? 'Règles avec mécanisme inducteur' : 'Règles avec mécanisme inducteur *'}
             values={form.mecanismes}
             onChange={(v) => set('mecanismes', v)}
             inputCls={inputCls}
@@ -1181,10 +1215,12 @@ function ProcedureCard({
         {item.kind === 'procedure' ? (
           <div className="flex flex-wrap gap-1 mt-0.5">
             <BlocBadge bloc={item.bloc} short />
-            <TaxoBadge list={PHASES_DE_JEU} value={item.theme} />
+            <NatureBadges item={item} />
+            {item.nature !== 'cpa' && <TaxoBadge list={PHASES_DE_JEU} value={item.theme} />}
           </div>
         ) : (
           <div className="flex flex-wrap gap-1 mt-0.5">
+            <NatureBadges item={item} />
             <span
               style={{ backgroundColor: '#FFF7ED', color: '#c2410c', border: '1px solid #FED7AA' }}
               className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium"
@@ -1236,6 +1272,7 @@ function ProcedureDetailModal({
   const router = useRouter();
   const [showSharePopover, setShowSharePopover] = useState(false);
   const [proc, setProc] = useState<TrainingProcedure>(procedure as unknown as TrainingProcedure);
+  const classification = classify(procedure, procedure.schematic?.data);
 
   const principesList = proc.principes && proc.principes.length > 0 ? proc.principes : proc.principe ? [proc.principe] : [];
 
@@ -1254,8 +1291,9 @@ function ProcedureDetailModal({
               </h2>
               <div className="mt-2 flex flex-wrap gap-2 items-center">
                 <BlocBadge bloc={proc.bloc} />
-                <TaxoBadge list={FORMATS} value={proc.type} />
-                <TaxoBadge list={PHASES_DE_JEU} value={proc.theme} />
+                <NatureBadges item={classification} />
+                {classification.nature === 'entrainement' && <TaxoBadge list={FORMATS} value={proc.type} />}
+                {classification.nature !== 'cpa' && <TaxoBadge list={PHASES_DE_JEU} value={proc.theme} />}
                 <TaxoBadge list={INTENSITES} value={proc.intensite} />
                 {principesList.map((p) => (
                   <span
@@ -1587,6 +1625,10 @@ export default function LibraryPage() {
   const [renderReady, setRenderReady] = useState(false);
 
   const [searchTerm, setSearchTerm] = useState('');
+  // Procédés par défaut (demande de Robin 2026-09-25 : pas de CPA mélangés aux
+  // procédés d'entraînement) ; les compteurs de NatureFilter montrent le reste.
+  const [nature, setNature] = useState<NatureFilterValue>('entrainement');
+  const [cpaTypeFilter, setCpaTypeFilter] = useState<CpaTypeFilterValue>('');
   const [selectedBlocs, setSelectedBlocs] = useState<string[]>([]);
   const [activeFolder, setActiveFolder] = useState<string | null | 'all'>('all');
   const [showNewFolder, setShowNewFolder] = useState(false);
@@ -1645,7 +1687,8 @@ export default function LibraryPage() {
       .catch(() => setProcedureUsageCount(0));
   }, [selectedProcedure?.id]);
 
-  const filteredItems = useMemo(() => {
+  // Tous les filtres sauf la nature : sert aussi de base aux compteurs.
+  const candidates = useMemo(() => {
     const q = searchTerm.toLowerCase();
     return items.filter((item) => {
       const p = item.procedure;
@@ -1657,6 +1700,8 @@ export default function LibraryPage() {
       const matchSearch =
         !q ||
         item.title.toLowerCase().includes(q) ||
+        (item.nature === 'cpa' && `cpa ${item.cpaLabel ?? ''}`.toLowerCase().includes(q)) ||
+        (item.nature === 'animation' && 'animation'.includes(q)) ||
         (p?.objectives.toLowerCase().includes(q) ?? false) ||
         (p?.instructions?.toLowerCase().includes(q) ?? false) ||
         (p?.principes || []).some((x) => x.toLowerCase().includes(q)) ||
@@ -1671,18 +1716,39 @@ export default function LibraryPage() {
         (p?.question_debriefing?.toLowerCase().includes(q) ?? false);
       const matchBloc = selectedBlocs.length === 0 || selectedBlocs.includes(item.bloc ?? '');
       const matchFolder = activeFolder === 'all' ? true : activeFolder === null ? item.folder_id == null : item.folder_id === activeFolder;
-      const matchFormat = selectedFormats.length === 0 || (!!p && selectedFormats.includes(p.type));
-      const matchPhase = selectedPhases.length === 0 || (!!p && selectedPhases.includes(p.theme));
+      const matchFormat = selectedFormats.length === 0 || (!!p && item.nature === 'entrainement' && selectedFormats.includes(p.type));
+      const matchPhase = selectedPhases.length === 0 || (!!item.theme && selectedPhases.includes(item.theme));
       const matchIntensite = selectedIntensites.length === 0 || (!!p?.intensite && selectedIntensites.includes(p.intensite));
       const matchPrincipes = selectedPrincipes.length === 0 || (p?.principes || []).some((x) => selectedPrincipes.includes(x));
-      // CPA masqué par défaut (demande Robin 2026-09-25) : uniquement des
-      // procédés d'entraînement tant qu'on ne cherche pas spécifiquement du
-      // CPA (chip "Phase de jeu" ou recherche texte).
-      const cpaRequested = selectedPhases.includes('CPA') || q.includes('cpa');
-      const matchCPA = p?.theme !== 'CPA' || cpaRequested;
-      return matchSearch && matchBloc && matchFolder && matchFormat && matchPhase && matchIntensite && matchPrincipes && matchCPA;
+      return matchSearch && matchBloc && matchFolder && matchFormat && matchPhase && matchIntensite && matchPrincipes;
     });
   }, [items, searchTerm, selectedBlocs, activeFolder, selectedFormats, selectedPhases, selectedIntensites, selectedPrincipes]);
+
+  const filteredItems = useMemo(
+    () => candidates.filter((item) => matchesNature(item, nature, cpaTypeFilter)),
+    [candidates, nature, cpaTypeFilter],
+  );
+  const { natureCounts, cpaCounts } = useMemo(() => {
+    const byNature: Record<NatureFilterValue, number> = { all: candidates.length, entrainement: 0, cpa: 0, animation: 0 };
+    const byType: Record<string, number> = {};
+    candidates.forEach((item) => {
+      byNature[item.nature] += 1;
+      if (item.nature === 'cpa') byType[item.cpaType ?? CPA_UNTYPED] = (byType[item.cpaType ?? CPA_UNTYPED] || 0) + 1;
+    });
+    return { natureCounts: byNature, cpaCounts: byType };
+  }, [candidates]);
+  // Bloc et format ne concernent que les procédés : on les remet à zéro en
+  // passant aux CPA ou aux animations, sinon la liste serait vide sans raison visible.
+  const handleNatureChange = (v: NatureFilterValue) => {
+    setNature(v);
+    setCpaTypeFilter('');
+    if (v === 'cpa' || v === 'animation') {
+      setSelectedBlocs([]);
+      setSelectedFormats([]);
+      setSelectedPhases([]);
+    }
+  };
+  const pedagogicFilters = nature === 'all' || nature === 'entrainement';
 
   const availablePrincipes = useMemo(() => {
     const set = new Set<string>();
@@ -1787,7 +1853,9 @@ export default function LibraryPage() {
     }
   };
 
-  const handleSaved = () => {
+  const handleSaved = (saved: TrainingProcedure) => {
+    // Montre ce qui vient d'être enregistré, même si le filtre actif l'écarte.
+    if (saved.theme === 'CPA' && nature !== 'all') handleNatureChange('cpa');
     setShowDrawer(false);
     setEditingProcedure(null);
     load();
@@ -1866,8 +1934,17 @@ export default function LibraryPage() {
       <div className="p-4 space-y-4">
         {error && <p className="text-sm text-red-600">{error}</p>}
 
+        <NatureFilter
+          nature={nature}
+          cpaType={cpaTypeFilter}
+          counts={natureCounts}
+          cpaCounts={cpaCounts}
+          onNatureChange={handleNatureChange}
+          onCpaTypeChange={setCpaTypeFilter}
+        />
+
         {/* Filtre par bloc */}
-        <div className="flex flex-wrap gap-1.5">
+        <div className={pedagogicFilters ? 'flex flex-wrap gap-1.5' : 'hidden'}>
           {BLOCS.map((b) => {
             const active = selectedBlocs.includes(b.value);
             return (
@@ -1896,8 +1973,8 @@ export default function LibraryPage() {
         {/* Filtres avancés — format / phase de jeu / intensité / principes, repliés par défaut */}
         {showAdvancedFilters && (
           <div style={{ backgroundColor: T.cardBg, border: `1px solid ${T.border}` }} className="rounded-lg p-3 space-y-2.5">
-            <FilterFacetRow label="Format" options={FORMATS} selected={selectedFormats} onToggle={(v) => setSelectedFormats((prev) => (prev.includes(v) ? prev.filter((x) => x !== v) : [...prev, v]))} />
-            <FilterFacetRow label="Phase de jeu" options={PHASES_DE_JEU} selected={selectedPhases} onToggle={(v) => setSelectedPhases((prev) => (prev.includes(v) ? prev.filter((x) => x !== v) : [...prev, v]))} />
+            {pedagogicFilters && <FilterFacetRow label="Format" options={FORMATS} selected={selectedFormats} onToggle={(v) => setSelectedFormats((prev) => (prev.includes(v) ? prev.filter((x) => x !== v) : [...prev, v]))} />}
+            {pedagogicFilters && <FilterFacetRow label="Phase de jeu" options={PHASES_DE_JEU.filter((o) => o.value !== 'CPA')} selected={selectedPhases} onToggle={(v) => setSelectedPhases((prev) => (prev.includes(v) ? prev.filter((x) => x !== v) : [...prev, v]))} />}
             <FilterFacetRow label="Intensité" options={INTENSITES} selected={selectedIntensites} onToggle={(v) => setSelectedIntensites((prev) => (prev.includes(v) ? prev.filter((x) => x !== v) : [...prev, v]))} />
             {availablePrincipes.length > 0 && (
               <div>
@@ -2013,8 +2090,13 @@ export default function LibraryPage() {
         {filteredItems.length === 0 ? (
           <div className="py-16 text-center">
             <p style={{ color: T.textMuted }} className="text-sm">
-              {items.length === 0 ? 'Aucun procédé — crée le premier avec "Nouveau procédé".' : 'Aucun procédé ne correspond à ce filtre.'}
+              {items.length === 0 ? 'Aucun procédé — crée le premier avec "Nouveau procédé".' : 'Rien ne correspond à ce filtre.'}
             </p>
+            {candidates.length > 0 && (
+              <button type="button" onClick={() => handleNatureChange('all')} style={{ color: T.accent }} className="mt-2 text-sm font-medium hover:opacity-70">
+                Tout afficher ({candidates.length})
+              </button>
+            )}
           </div>
         ) : (
           <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>

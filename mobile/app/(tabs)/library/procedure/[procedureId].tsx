@@ -5,6 +5,8 @@ import { useTheme, makeStyles } from '../../../../contexts/ThemeContext';
 import { useIsTablet } from '../../../../hooks/useIsTablet';
 import { Screen, Text, Badge, Section, EmptyState, HeaderBackButton, BackLink, IconButton } from '../../../../components/ui';
 import { DrillPlayer } from '../../../../components/tactics/DrillPlayer';
+import { NatureBadges } from '../../../../components/tactics/NatureBadges';
+import { classify } from '../../../../lib/tactics/procedureNature';
 import { ProcedureEditSheet } from '../../../../components/training/ProcedureEditSheet';
 import { phaseTone, intensiteTone } from '../../../../lib/tactics/procedureTaxonomy';
 import { getProcedureById, type TrainingProcedureRecord } from '../../../../lib/services/trainingProceduresService';
@@ -74,6 +76,7 @@ export default function ProcedureDetailScreen() {
     );
   }
 
+  const classification = classify(procedure, schematic?.data);
   const hasMecanismes = procedure.mecanismes && procedure.mecanismes.length > 0;
   const hasScoring = procedure.scoring && procedure.scoring.length > 0;
   const hasComportements = procedure.comportements && procedure.comportements.length > 0;
@@ -92,8 +95,9 @@ export default function ProcedureDetailScreen() {
 
       <View style={s.badgeRow}>
         {procedure.bloc && <Badge label={procedure.bloc} tone="neutral" />}
-        {procedure.type && <Badge label={procedure.type} tone="accent" />}
-        {procedure.theme && <Badge label={procedure.theme} tone={phaseTone(procedure.theme)} />}
+        <NatureBadges item={classification} />
+        {classification.nature === 'entrainement' && procedure.type && <Badge label={procedure.type} tone="accent" />}
+        {classification.nature !== 'cpa' && procedure.theme && <Badge label={procedure.theme} tone={phaseTone(procedure.theme)} />}
         {procedure.intensite && <Badge label={procedure.intensite} tone={intensiteTone(procedure.intensite)} />}
       </View>
 
@@ -119,9 +123,11 @@ export default function ProcedureDetailScreen() {
         </Section>
       )}
 
-      <Section title="Objectifs">
-        <Text variant="body">{procedure.objectives}</Text>
-      </Section>
+      {(procedure.objectives || classification.nature === 'entrainement') && (
+        <Section title="Objectifs">
+          <Text variant="body">{procedure.objectives}</Text>
+        </Section>
+      )}
 
       {hasMecanismes && (
         <Section title="Règles avec mécanisme inducteur">
@@ -195,6 +201,7 @@ export default function ProcedureDetailScreen() {
         visible={editVisible}
         onClose={() => setEditVisible(false)}
         procedure={procedure}
+        drill={schematic?.data ?? null}
         onSaved={setProcedure}
       />
     </Screen>

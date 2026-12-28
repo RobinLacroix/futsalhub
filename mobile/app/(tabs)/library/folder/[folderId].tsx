@@ -8,6 +8,8 @@ import { useResponsiveColumns } from '../../../../hooks/useResponsiveColumns';
 import { Screen, Text, EmptyState, HeaderBackButton, BackLink } from '../../../../components/ui';
 import { ProcedureCard } from '../../../../components/tactics/ProcedureCard';
 import { FilterChip } from '../../../../components/tactics/FilterChip';
+import { NatureFilter } from '../../../../components/tactics/NatureFilter';
+import { matchesNature, type CpaTypeFilterValue, type NatureFilterValue } from '../../../../lib/tactics/procedureNature';
 import { BLOCS } from '../../../../lib/tactics/procedureTaxonomy';
 import { getFoldersByClub, type SchematicFolderRecord } from '../../../../lib/services/schematicFoldersService';
 import { getFullLibraryByClub, type LibraryCard } from '../../../../lib/services/trainingProceduresService';
@@ -25,6 +27,9 @@ export default function LibraryFolderScreen() {
 
   const [folder, setFolder] = useState<SchematicFolderRecord | null>(null);
   const [cards, setCards] = useState<LibraryCard[]>([]);
+  // « Tout » par défaut dans un dossier : il a été rangé à la main, rien ne doit y manquer.
+  const [nature, setNature] = useState<NatureFilterValue>('all');
+  const [cpaType, setCpaType] = useState<CpaTypeFilterValue>('');
   const [activeBloc, setActiveBloc] = useState('');
   const [loading, setLoading] = useState(true);
 
@@ -54,7 +59,14 @@ export default function LibraryFolderScreen() {
     });
   }, [navigation, folder, router]);
 
-  const visible = activeBloc ? cards.filter((card) => card.bloc === activeBloc) : cards;
+  const candidates = activeBloc ? cards.filter((card) => card.bloc === activeBloc) : cards;
+  const visible = candidates.filter((card) => matchesNature(card, nature, cpaType));
+  const pedagogicFilters = nature === 'all' || nature === 'entrainement';
+  const handleNatureChange = (v: NatureFilterValue) => {
+    setNature(v);
+    setCpaType('');
+    if (v === 'cpa' || v === 'animation') setActiveBloc('');
+  };
 
   const openCard = useCallback(
     (card: LibraryCard) => {
@@ -88,12 +100,15 @@ export default function LibraryFolderScreen() {
           </Text>
         </>
       )}
-      <View style={s.filterRow}>
-        <FilterChip active={activeBloc === ''} label="Tous" onPress={() => setActiveBloc('')} />
-        {BLOCS.map((bloc) => (
-          <FilterChip key={bloc} active={activeBloc === bloc} label={bloc} onPress={() => setActiveBloc(bloc)} />
-        ))}
-      </View>
+      <NatureFilter cards={candidates} nature={nature} cpaType={cpaType} onNatureChange={handleNatureChange} onCpaTypeChange={setCpaType} />
+      {pedagogicFilters && (
+        <View style={s.filterRow}>
+          <FilterChip active={activeBloc === ''} label="Tous les blocs" onPress={() => setActiveBloc('')} />
+          {BLOCS.map((bloc) => (
+            <FilterChip key={bloc} active={activeBloc === bloc} label={bloc} onPress={() => setActiveBloc(bloc)} />
+          ))}
+        </View>
+      )}
 
       {visible.length === 0 ? (
         <EmptyState icon="albums-outline" title="Aucun procédé" description="Ce dossier ne contient rien pour ce filtre." />

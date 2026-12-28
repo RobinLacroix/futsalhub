@@ -3,6 +3,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTheme, makeStyles } from '../../contexts/ThemeContext';
 import { Card, Text, Badge } from '../ui';
 import { SchematicThumbnail } from './SchematicThumbnail';
+import { NatureBadges } from './NatureBadges';
 import { phaseTone } from '../../lib/tactics/procedureTaxonomy';
 import type { LibraryCard } from '../../lib/services/trainingProceduresService';
 
@@ -81,12 +82,13 @@ export function ProcedureCard({
           </Text>
         )}
         <View style={s.badgeRow}>
+          <NatureBadges item={card} size="sm" />
           {card.kind === 'schematic' ? (
             <Badge label="Sans fiche" tone="warning" size="sm" />
           ) : (
             <>
               {card.bloc && <Badge label={card.bloc} tone="neutral" size="sm" />}
-              {card.theme && <Badge label={card.theme} tone={phaseTone(card.theme)} size="sm" />}
+              {card.theme && card.nature !== 'cpa' && <Badge label={card.theme} tone={phaseTone(card.theme)} size="sm" />}
             </>
           )}
         </View>
