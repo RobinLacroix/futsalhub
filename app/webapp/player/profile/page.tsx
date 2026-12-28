@@ -4,11 +4,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { format, parseISO } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import {
-  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-} from 'recharts';
-import {
   Activity, AlertCircle, BarChart2, Calendar, CheckCircle2,
-  Loader2, Target, Trophy, User, Zap, Gauge, Clock3,
+  Loader2, Trophy, User, Zap, Gauge, Clock3,
   Mic, Stethoscope, Ban, MessageSquare, Trash2, HeartPulse, Pencil, X,
 } from 'lucide-react';
 import { usePlayerProfile } from '../../hooks/usePlayerProfile';
@@ -17,8 +14,6 @@ import { useActiveSeasonContext } from '../../contexts/ActiveSeasonContext';
 import type { ThemeColors } from '@/lib/design/tokens';
 import { getMyPlayerTeamIds } from '@/lib/services/playerConvocationsService';
 import { playersService } from '@/lib/services/playersService';
-import { matchesService } from '@/lib/services/matchesService';
-import { matchRatingsService } from '@/lib/services/matchRatingsService';
 import { trainingsService } from '@/lib/services/trainingsService';
 import { getPlayerPainReports, deleteMyPainReport, updateMyPainReport } from '@/lib/services/painReportsService';
 import { getMyFeedbackHistory, type PlayerTrainingFeedbackRow } from '@/lib/services/trainingFeedbackService';
@@ -113,7 +108,6 @@ export default function PlayerProfilePage() {
   const [error,       setError]       = useState<string | null>(null);
 
   const [allSessions, setAllSessions] = useState<CalendarSession[]>([]);
-  const [ratingSeries, setRatingSeries] = useState<{ date: string; rating: number }[]>([]);
   const [painReports,  setPainReports]  = useState<PainReportGroup[]>([]);
   const [painLoading,  setPainLoading]  = useState(true);
 
@@ -174,26 +168,6 @@ export default function PlayerProfilePage() {
     });
     return () => { cancelled = true; };
   }, [player?.id, teamId, matchFilter]);
-
-  // Note de match — évolution, sur les matchs filtrés de la saison active
-  useEffect(() => {
-    if (!player?.id || !teamId) { setRatingSeries([]); return; }
-    let cancelled = false;
-    (async () => {
-      try {
-        const teamMatches = await matchesService.getMatchesByTeam(teamId, activeSeason);
-        const scoped = matchFilter === 'all' ? teamMatches : teamMatches.filter(m => m.competition === matchFilter);
-        const rows = await matchRatingsService.getRatingsForMatches(scoped.map(m => m.id));
-        if (cancelled) return;
-        setRatingSeries(
-          rows.filter(r => r.player_id === player.id)
-            .sort((a, b) => new Date(a.match_date).getTime() - new Date(b.match_date).getTime())
-            .map(r => ({ date: r.match_date, rating: r.rating }))
-        );
-      } catch { if (!cancelled) setRatingSeries([]); }
-    })();
-    return () => { cancelled = true; };
-  }, [player?.id, teamId, activeSeason, matchFilter]);
 
   const deletePain = useCallback(async (reportGroup: string) => {
     if (!confirm('Supprimer ce signalement ? Cette action est définitive.')) return;
@@ -364,27 +338,6 @@ export default function PlayerProfilePage() {
             </p>
           )}
         </Section>
-
-        {/* ── Note de match ─────────────────────────────────────── */}
-        {!isGoalkeeper(player.position) && ratingSeries.length > 0 && (
-          <Section title="Note de match" icon={<Target size={14} color={T.navy} />}>
-            <div style={{ height: 200 }}>
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={ratingSeries.map((r, i) => ({ match: format(new Date(r.date), 'd MMM', { locale: fr }), index: i + 1, rating: r.rating }))} margin={{ top: 5, right: 12, left: 0, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={T.divider} />
-                  <XAxis dataKey="match" tick={{ fontSize: 10, fill: T.textFaint }} />
-                  <YAxis domain={[0, 10]} tick={{ fontSize: 10, fill: T.textFaint }} allowDecimals={false} width={24} />
-                  <Tooltip
-                    formatter={(v: number) => [v.toFixed(1), 'Note']}
-                    labelFormatter={l => `Match : ${l}`}
-                    contentStyle={{ background: T.cardBg, border: `1px solid ${T.border}`, borderRadius: 8, fontSize: 12 }}
-                  />
-                  <Line type="monotone" dataKey="rating" stroke={T.green} strokeWidth={2} dot={{ r: 4 }} />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          </Section>
-        )}
 
         {/* ── Tests physiques ─────────────────────────────────────── */}
         <Section title="Tests physiques" icon={<Gauge size={14} color={T.navy} />}>
