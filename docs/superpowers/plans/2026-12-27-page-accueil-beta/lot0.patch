@@ -1,0 +1,578 @@
+--- a/app/landingpage/page.tsx
++++ b/app/landingpage/page.tsx
+@@ -16,9 +16,8 @@
+   Smartphone,
+   Play,
+   ArrowRight,
+-  Twitter,
+-  Instagram,
+-  Linkedin,
++  ClipboardList,
++  type LucideIcon,
+ } from 'lucide-react';
+ 
+ // Polices chargées une seule fois dans app/layout.tsx (variables CSS sur <body>) :
+@@ -32,6 +31,13 @@
+ const CARD_BG = 'rgba(255,255,255,0.04)';
+ const CARD_BORDER = 'rgba(255,255,255,0.08)';
+ 
++/**
++ * Nom du club, affiché seulement avec l'accord de Robin et du club.
++ * `null` : la page parle d'« un club de R1 Île-de-France ».
++ */
++const CLUB_NAME: string | null = null;
++const CLUB = CLUB_NAME ? `au ${CLUB_NAME}` : 'dans un club de R1 Île-de-France';
++
+ /* ─── Motion variants ────────────────────────────────────────── */
+ const EASE_CUSTOM = [0.22, 1, 0.36, 1] as [number, number, number, number];
+ 
+@@ -86,7 +92,11 @@
+   const { scrollY } = useScroll();
+   const bgOpacity = useTransform(scrollY, [0, 60], [0, 1]);
+ 
+-  const links = ['Features', 'Pricing', 'FAQ'];
++  const links = [
++    { label: 'Fonctionnalités', href: '#features' },
++    { label: 'Démo', href: '#demo' },
++    { label: 'Questions', href: '#faq' },
++  ];
+ 
+   return (
+     <motion.header
+@@ -119,11 +129,11 @@
+         <nav className="hidden md:flex items-center gap-8">
+           {links.map((l) => (
+             <a
+-              key={l}
+-              href={`#${l.toLowerCase()}`}
++              key={l.href}
++              href={l.href}
+               className={`${inter.className} text-sm text-white/50 hover:text-white transition-colors`}
+             >
+-              {l}
++              {l.label}
+             </a>
+           ))}
+         </nav>
+@@ -144,14 +154,16 @@
+               color: '#0E0E10',
+             }}
+           >
+-            Démarrer gratuitement
++            Rejoindre la bêta
+           </Link>
+         </div>
+ 
+         {/* Mobile toggle */}
+         <button
+-          className="md:hidden text-white/70 hover:text-white"
++          className="md:hidden -mr-3 flex h-11 w-11 items-center justify-center text-white/70 hover:text-white"
+           onClick={() => setOpen(!open)}
++          aria-label={open ? 'Fermer le menu' : 'Ouvrir le menu'}
++          aria-expanded={open}
+         >
+           {open ? <X size={20} /> : <Menu size={20} />}
+         </button>
+@@ -170,20 +182,26 @@
+             <div className="px-5 py-4 flex flex-col gap-4">
+               {links.map((l) => (
+                 <a
+-                  key={l}
+-                  href={`#${l.toLowerCase()}`}
++                  key={l.href}
++                  href={l.href}
+                   onClick={() => setOpen(false)}
+                   className={`${inter.className} text-white/70 hover:text-white`}
+                 >
+-                  {l}
++                  {l.label}
+                 </a>
+               ))}
+               <Link
++                href="/signin"
++                className={`${inter.className} text-white/70 hover:text-white`}
++              >
++                Se connecter
++              </Link>
++              <Link
+                 href="/signup"
+                 className={`${inter.className} text-center text-sm font-500 px-5 py-2.5 rounded-full`}
+                 style={{ backgroundColor: AMBER, color: '#0E0E10' }}
+               >
+-                Démarrer gratuitement
++                Rejoindre la bêta
+               </Link>
+             </div>
+           </motion.div>
+@@ -505,7 +523,7 @@
+               className={`${inter.className} inline-flex items-center gap-2 px-6 py-3 rounded-full font-500 text-sm transition-all hover:opacity-90`}
+               style={{ backgroundColor: AMBER, color: '#0E0E10' }}
+             >
+-              Essayer gratuitement
++              Rejoindre la bêta
+               <ArrowRight size={15} />
+             </Link>
+             <a
+@@ -518,29 +536,15 @@
+             </a>
+           </motion.div>
+ 
+-          {/* Social proof */}
+-          <motion.div
++          <motion.p
+             variants={fadeUp}
+             custom={4}
+             initial="hidden"
+             animate="visible"
+-            className="flex items-center gap-4 mt-10"
++            className={`${inter.className} mt-10 text-sm text-white/60`}
+           >
+-            <div className="flex -space-x-2">
+-              {['#FFB020', '#60A5FA', '#34D399', '#F87171', '#A78BFA'].map((c, i) => (
+-                <div
+-                  key={i}
+-                  className="w-7 h-7 rounded-full border-2 flex items-center justify-center text-[9px] font-700 text-white"
+-                  style={{ backgroundColor: `${c}30`, borderColor: BG, color: c }}
+-                >
+-                  {String.fromCharCode(65 + i)}
+-                </div>
+-              ))}
+-            </div>
+-            <span className={`${inter.className} text-sm text-white/40`}>
+-              Rejoint par <span className="text-white/70">500+ coachs</span> cette saison
+-            </span>
+-          </motion.div>
++            En bêta avec un club de R1 Île-de-France. Gratuit pendant la bêta.
++          </motion.p>
+         </div>
+ 
+         {/* Right: tactical mockup */}
+@@ -557,41 +561,41 @@
+ }
+ 
+ /* ─── Features ──────────────────────────────────────────────── */
+-const FEATURES = [
++const FEATURES: { icon: LucideIcon; title: string; desc: string; accent: string }[] = [
+   {
+-    icon: '📋',
++    icon: ClipboardList,
+     title: 'Gestion des séances',
+-    desc: 'Créez, planifiez et partagez vos entraînements en quelques minutes. Templates réutilisables.',
++    desc: 'Créez, planifiez et partagez vos entraînements en quelques minutes.',
+     accent: '#FFB020',
+   },
+   {
+-    icon: '📊',
++    icon: BarChart2,
+     title: 'Suivi des matchs',
+     desc: 'Scores, statistiques avancées et analyse de performance après chaque rencontre.',
+     accent: '#60A5FA',
+   },
+   {
+-    icon: '🎯',
++    icon: Target,
+     title: 'Schémas tactiques animés',
+     desc: 'Visualisez vos systèmes en mouvement sur un terrain interactif. Partagez avec vos joueurs.',
+     accent: '#34D399',
+   },
+   {
+-    icon: '📚',
++    icon: BookOpen,
+     title: 'Bibliothèque d\'exercices',
+-    desc: '+100 exercices catégorisés par objectif, intensité et nombre de joueurs.',
++    desc: 'Exercices catégorisés par objectif, intensité et nombre de joueurs.',
+     accent: '#F59E0B',
+   },
+   {
+-    icon: '👥',
++    icon: Users,
+     title: 'Profils joueurs',
+     desc: 'Suivez l\'évolution individuelle et collective de votre effectif sur toute la saison.',
+     accent: '#A78BFA',
+   },
+   {
+-    icon: '📱',
++    icon: Smartphone,
+     title: 'App mobile',
+-    desc: 'Accédez à tout votre staff technique depuis le terrain. iOS et Android.',
++    desc: 'Saisissez le match depuis le banc, sur iPhone ou iPad. La saisie fonctionne sans réseau.',
+     accent: '#F87171',
+   },
+ ];
+@@ -642,7 +646,7 @@
+                 />
+ 
+                 <div className="relative">
+-                  <div className="text-3xl mb-4">{f.icon}</div>
++                  <f.icon size={26} className="mb-4" style={{ color: f.accent }} aria-hidden="true" />
+                   <h3 className={`${syne.className} text-base font-700 text-white mb-2`}>
+                     {f.title}
+                   </h3>
+@@ -664,33 +668,20 @@
+     </section>
+   );
+ }
+-
+-/* ─── Stats band ─────────────────────────────────────────────── */
+-function StatsBand() {
+-  const stats = [
+-    { value: '500+', label: 'Coachs actifs' },
+-    { value: '10K+', label: 'Séances créées' },
+-    { value: '3K+', label: 'Matchs analysés' },
+-    { value: '98%', label: 'Satisfaction' },
+-  ];
+ 
++/* ─── Origine du produit ─────────────────────────────────────── */
++function OriginBand() {
+   return (
+-    <section style={{ backgroundColor: BG }}>
+-      <div
+-        className="max-w-7xl mx-auto mx-5 sm:mx-8 rounded-2xl"
+-        style={{ border: `1px solid ${CARD_BORDER}` }}
+-      >
+-        <InViewSection className="grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0">
+-          {stats.map((s, i) => (
+-            <motion.div key={i} variants={fadeUp} custom={i * 0.5} className="px-8 py-8 text-center">
+-              <div className={`${syne.className} text-4xl font-700 mb-1`} style={{ color: AMBER }}>
+-                {s.value}
+-              </div>
+-              <div className={`${inter.className} text-sm text-white/40`}>{s.label}</div>
+-            </motion.div>
+-          ))}
+-        </InViewSection>
+-      </div>
++    <section style={{ backgroundColor: BG }} className="px-5 sm:px-8">
++      <InViewSection className="max-w-7xl mx-auto">
++        <motion.p
++          variants={fadeUp}
++          className={`${syne.className} rounded-2xl px-6 py-8 text-center text-xl sm:text-2xl font-700 text-white`}
++          style={{ border: `1px solid ${CARD_BORDER}` }}
++        >
++          Conçu et utilisé chaque semaine {CLUB}.
++        </motion.p>
++      </InViewSection>
+     </section>
+   );
+ }
+@@ -869,6 +860,7 @@
+               <br />
+               <span className="text-white/40">pensé pour le staff.</span>
+             </h2>
++            <p className={`${inter.className} mt-4 text-sm text-white/60`}>Équipes, joueurs et chiffres d&apos;exemple.</p>
+           </motion.div>
+         </InViewSection>
+ 
+@@ -921,158 +913,42 @@
+   );
+ }
+ 
+-/* ─── Pricing ────────────────────────────────────────────────── */
+-const PLANS = [
+-  {
+-    name: 'Coach Solo',
+-    price: '0',
+-    period: '/mois',
+-    desc: 'Démarrez sans frais. Tout ce qu\'il faut pour un coach indépendant.',
+-    cta: 'Commencer gratuitement',
+-    features: [
+-      '1 équipe',
+-      'Schémas tactiques (5 max)',
+-      'Suivi de 3 matchs/mois',
+-      'Bibliothèque exercices',
+-      'App mobile incluse',
+-    ],
+-    highlight: false,
+-  },
+-  {
+-    name: 'Coach Pro',
+-    price: '12',
+-    period: '/mois',
+-    desc: 'Pour les coachs sérieux qui veulent passer au niveau supérieur.',
+-    cta: 'Essayer 14 jours',
+-    features: [
+-      '3 équipes',
+-      'Schémas illimités + animations',
+-      'Matchs illimités + stats avancées',
+-      'Bibliothèque complète',
+-      'Profils joueurs détaillés',
+-      'Support prioritaire',
+-    ],
+-    highlight: true,
+-  },
+-  {
+-    name: 'Club Elite',
+-    price: '29',
+-    period: '/mois',
+-    desc: 'Pour les clubs avec plusieurs équipes et un staff complet.',
+-    cta: 'Contacter l\'équipe',
+-    features: [
+-      'Équipes illimitées',
+-      'Gestion multi-staff',
+-      'Analytics club complets',
+-      'Export PDF & partage',
+-      'Intégration calendrier',
+-      'Support dédié 24/7',
+-    ],
+-    highlight: false,
+-  },
++/* ─── Bêta ───────────────────────────────────────────────────── */
++const BETA_POINTS = [
++  'Toutes les fonctions, sans limite de joueurs',
++  "Import de l'effectif depuis Excel",
++  'Une question ? Réponse du créateur par email',
+ ];
+ 
+-function Pricing() {
++function Beta() {
+   return (
+-    <section id="pricing" className="relative py-32" style={{ backgroundColor: BG }}>
+-      <div
+-        className="absolute top-0 left-0 right-0 h-px"
+-        style={{ background: `linear-gradient(90deg, transparent, ${CARD_BORDER}, transparent)` }}
+-      />
+-
+-      <div className="max-w-7xl mx-auto px-5 sm:px-8">
++    <section id="beta" className="relative py-32" style={{ backgroundColor: BG }}>
++      <div className="max-w-xl mx-auto px-5 sm:px-8">
+         <InViewSection>
+-          <motion.div variants={fadeUp} className="text-center mb-16">
+-            <span
+-              className={`${inter.className} text-xs uppercase tracking-[0.15em] mb-4 block`}
+-              style={{ color: AMBER }}
+-            >
+-              Tarifs
+-            </span>
+-            <h2 className={`${syne.className} text-4xl sm:text-5xl font-700 text-white`}>
+-              Transparent, sans surprise.
++          <motion.div
++            variants={fadeUp}
++            className="rounded-2xl p-8 text-center"
++            style={{ backgroundColor: CARD_BG, border: `1px solid ${AMBER}40` }}
++          >
++            <h2 className={`${syne.className} text-3xl sm:text-4xl font-700 text-white mb-8`}>
++              Gratuit pendant la bêta
+             </h2>
++            <ul className="space-y-3 mb-8 text-left">
++              {BETA_POINTS.map((point) => (
++                <li key={point} className="flex items-start gap-2.5">
++                  <Check size={16} className="mt-0.5 flex-shrink-0" style={{ color: AMBER }} aria-hidden="true" />
++                  <span className={`${inter.className} text-base text-white/70`}>{point}</span>
++                </li>
++              ))}
++            </ul>
++            <Link
++              href="/signup"
++              className={`${inter.className} block rounded-full px-6 py-3 text-sm font-500`}
++              style={{ backgroundColor: AMBER, color: '#0E0E10' }}
++            >
++              Rejoindre la bêta
++            </Link>
+           </motion.div>
+-
+-          <div className="grid md:grid-cols-3 gap-5 items-center">
+-            {PLANS.map((plan, i) => (
+-              <motion.div
+-                key={i}
+-                variants={fadeUp}
+-                custom={i * 0.5}
+-                whileHover={{ y: plan.highlight ? -4 : -6 }}
+-                transition={{ duration: 0.2 }}
+-                className="relative rounded-2xl p-7"
+-                style={
+-                  plan.highlight
+-                    ? {
+-                        backgroundColor: 'rgba(255,176,32,0.05)',
+-                        border: `1px solid ${AMBER}40`,
+-                        boxShadow: `0 0 60px ${AMBER}15`,
+-                        transform: 'scale(1.02)',
+-                      }
+-                    : {
+-                        backgroundColor: CARD_BG,
+-                        border: `1px solid ${CARD_BORDER}`,
+-                      }
+-                }
+-              >
+-                {plan.highlight && (
+-                  <div
+-                    className={`${inter.className} text-[10px] font-500 uppercase tracking-widest px-3 py-1 rounded-full mb-5 inline-block`}
+-                    style={{ backgroundColor: `${AMBER}20`, color: AMBER, border: `1px solid ${AMBER}40` }}
+-                  >
+-                    Le plus populaire
+-                  </div>
+-                )}
+-
+-                <h3
+-                  className={`${syne.className} text-xl font-700 mb-1`}
+-                  style={{ color: plan.highlight ? AMBER : 'white' }}
+-                >
+-                  {plan.name}
+-                </h3>
+-                <p className={`${inter.className} text-xs text-white/40 mb-6 leading-relaxed`}>
+-                  {plan.desc}
+-                </p>
+-
+-                <div className="flex items-baseline gap-1 mb-7">
+-                  <span className={`${syne.className} text-5xl font-800 text-white`}>€{plan.price}</span>
+-                  <span className={`${inter.className} text-sm text-white/40`}>{plan.period}</span>
+-                </div>
+-
+-                <Link
+-                  href="/signup"
+-                  className={`${inter.className} block text-center text-sm font-500 py-2.5 px-5 rounded-full mb-7 transition-all`}
+-                  style={
+-                    plan.highlight
+-                      ? { backgroundColor: AMBER, color: '#0E0E10' }
+-                      : { backgroundColor: 'rgba(255,255,255,0.07)', color: 'white', border: `1px solid ${CARD_BORDER}` }
+-                  }
+-                >
+-                  {plan.cta}
+-                </Link>
+-
+-                <div
+-                  className="w-full h-px mb-6"
+-                  style={{ backgroundColor: plan.highlight ? `${AMBER}20` : CARD_BORDER }}
+-                />
+-
+-                <ul className="space-y-3">
+-                  {plan.features.map((feat, j) => (
+-                    <li key={j} className="flex items-start gap-2.5">
+-                      <Check
+-                        size={13}
+-                        className="mt-0.5 flex-shrink-0"
+-                        style={{ color: plan.highlight ? AMBER : 'rgba(255,255,255,0.3)' }}
+-                      />
+-                      <span className={`${inter.className} text-sm text-white/55`}>{feat}</span>
+-                    </li>
+-                  ))}
+-                </ul>
+-              </motion.div>
+-            ))}
+-          </div>
+         </InViewSection>
+       </div>
+     </section>
+@@ -1083,23 +959,23 @@
+ const FAQ_ITEMS = [
+   {
+     q: 'FutsalHub fonctionne-t-il hors ligne ?',
+-    a: 'L\'application mobile permet de consulter vos séances et schémas sans connexion. Les modifications sont synchronisées automatiquement dès que vous retrouvez du réseau.',
++    a: "La saisie du match fonctionne sans réseau : les actions sont gardées sur l'appareil et envoyées au retour de la connexion. Le reste de l'application demande une connexion.",
+   },
+   {
+-    q: 'Puis-je importer mes séances existantes ?',
+-    a: 'Oui, FutsalHub supporte l\'import depuis un fichier CSV ou Excel pour vos exercices et séances. Notre équipe peut vous accompagner dans la migration.',
++    q: 'Puis-je importer mon effectif ?',
++    a: "Oui, l'effectif s'importe depuis un fichier Excel. Les séances et les exercices se créent dans l'application.",
+   },
+   {
+-    q: 'Y a-t-il une limite au nombre de joueurs dans mon effectif ?',
+-    a: 'Aucune limite. Même en version gratuite, vous pouvez gérer un effectif complet. Le plan Coach Solo est limité à 1 équipe, pas au nombre de joueurs.',
++    q: 'Y a-t-il une limite au nombre de joueurs ?',
++    a: 'Non, aucune.',
+   },
+   {
+     q: 'Les schémas tactiques sont-ils partageables avec les joueurs ?',
+-    a: 'Absolument. Vous pouvez générer un lien de partage ou exporter en PDF/vidéo pour envoyer directement à vos joueurs via WhatsApp ou email.',
++    a: 'Oui, par un lien de partage, ou en export PDF ou vidéo.',
+   },
+   {
+-    q: 'Comment fonctionne la période d\'essai ?',
+-    a: 'Le plan Coach Pro est essayable 14 jours sans carte bancaire. À la fin de la période, vous basculez automatiquement sur le plan gratuit si vous ne souhaitez pas continuer.',
++    q: 'Combien ça coûte ?',
++    a: "Rien pendant la bêta, et aucune carte bancaire n'est demandée.",
+   },
+ ];
+ 
+@@ -1140,6 +1016,7 @@
+                   className="w-full flex items-center justify-between px-6 py-4 text-left"
+                   style={{ backgroundColor: open === i ? `${AMBER}08` : 'rgba(255,255,255,0.02)' }}
+                   onClick={() => setOpen(open === i ? null : i)}
++                  aria-expanded={open === i}
+                 >
+                   <span className={`${syne.className} text-sm font-600 text-white pr-4`}>
+                     {item.q}
+@@ -1207,7 +1084,7 @@
+                 Prêt à changer de niveau ?
+               </h2>
+               <p className={`${inter.className} text-white/50 mb-8 max-w-md mx-auto`}>
+-                Rejoignez 500+ coachs qui utilisent FutsalHub pour structurer leur staff et améliorer leurs résultats.
++                En bêta avec un club de R1 Île-de-France. Gratuit pendant la bêta.
+               </p>
+               <div className="flex flex-wrap justify-center gap-3">
+                 <Link
+@@ -1215,7 +1092,7 @@
+                   className={`${inter.className} inline-flex items-center gap-2 px-7 py-3.5 rounded-full font-500 text-sm`}
+                   style={{ backgroundColor: AMBER, color: '#0E0E10' }}
+                 >
+-                  Commencer gratuitement
++                  Rejoindre la bêta
+                   <ArrowRight size={15} />
+                 </Link>
+                 <a
+@@ -1255,17 +1132,6 @@
+             <p className={`${inter.className} text-sm text-white/35 leading-relaxed max-w-xs`}>
+               La plateforme digitale conçue pour les coachs de futsal qui veulent structurer leur staff et gagner en efficacité.
+             </p>
+-            <div className="flex gap-4 mt-6">
+-              {[Twitter, Instagram, Linkedin].map((Icon, i) => (
+-                <a
+-                  key={i}
+-                  href="#"
+-                  className="text-white/30 hover:text-white transition-colors"
+-                >
+-                  <Icon size={16} />
+-                </a>
+-              ))}
+-            </div>
+           </div>
+ 
+           {/* Produit */}
+@@ -1274,11 +1140,9 @@
+               Produit
+             </h4>
+             <ul className={`${inter.className} space-y-3 text-sm text-white/35`}>
+-              {['Fonctionnalités', 'Tarifs', 'Roadmap', 'Changelog'].map((l) => (
+-                <li key={l}>
+-                  <a href="#" className="hover:text-white transition-colors">{l}</a>
+-                </li>
+-              ))}
++              <li><a href="#features" className="hover:text-white transition-colors">Fonctionnalités</a></li>
++              <li><a href="#demo" className="hover:text-white transition-colors">Démo</a></li>
++              <li><a href="#faq" className="hover:text-white transition-colors">Questions</a></li>
+             </ul>
+           </div>
+ 
+@@ -1288,11 +1152,7 @@
+               Légal
+             </h4>
+             <ul className={`${inter.className} space-y-3 text-sm text-white/35`}>
+-              {['Mentions légales', 'CGU', 'Politique de confidentialité', 'Contact'].map((l) => (
+-                <li key={l}>
+-                  <a href="#" className="hover:text-white transition-colors">{l}</a>
+-                </li>
+-              ))}
++              <li><Link href="/privacy" className="hover:text-white transition-colors">Politique de confidentialité</Link></li>
+             </ul>
+           </div>
+         </div>
+@@ -1305,7 +1165,7 @@
+             © {new Date().getFullYear()} FutsalHub. Tous droits réservés.
+           </span>
+           <span className={`${inter.className} text-xs text-white/20`}>
+-            Fait avec passion pour le futsal 🟡
++            Fait avec passion pour le futsal
+           </span>
+         </div>
+       </div>
+@@ -1323,9 +1183,9 @@
+       <Navbar />
+       <Hero />
+       <Features />
+-      <StatsBand />
++      <OriginBand />
+       <DemoSection />
+-      <Pricing />
++      <Beta />
+       <FAQ />
+       <CTABand />
+       <Footer />
