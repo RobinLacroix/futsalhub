@@ -163,8 +163,8 @@ export async function getPlayerMatchStats(
     const id = match.id;
     const isTracked = tracked.has(id);
     const hasTimes = sheet.some((r) => Number(r.time_played) > 0);
-    const goalEvents = own(id, 'goal');
-    const onTarget = goalEvents + own(id, 'shot_on_target');
+    // Chaque but écrit déjà son tir cadré : ne pas l'ajouter une seconde fois.
+    const onTarget = own(id, 'shot_on_target');
     return {
       matchId: id,
       date: match.date,

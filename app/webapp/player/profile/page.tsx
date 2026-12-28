@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import dynamic from 'next/dynamic';
 import { format, parseISO } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import {
@@ -29,8 +28,7 @@ import type { PainReportGroup, PlayerStatus } from '@/types';
 import { MyPlanPanel } from './MyPlanPanel';
 import { PlayerTestsPanel } from './PlayerTestsPanel';
 import { PlayerMatchList } from './PlayerMatchList';
-
-const RadarChartWrapper = dynamic(() => import('../../components/RadarChartWrapper'), { ssr: false });
+import PlayerPerformanceProfile from '../../components/PlayerPerformanceProfile';
 
 // ─── Palette dérivée du thème actif (voir lib/design/tokens.ts) ───────────────
 
@@ -66,9 +64,6 @@ const MATCH_FILTERS: { key: MatchFilter; label: string }[] = [
   { key: 'Coupe',       label: 'Coupe'         },
   { key: 'Amical',      label: 'Amical'        },
 ];
-
-const RADAR_LABELS = ['Buts', 'Tirs cadrés', 'Passes D.', 'Récup.', 'Pertes', '+/-', 'Temps'];
-
 
 function calcAge(birthDate: string): number {
   const today = new Date();
@@ -228,45 +223,6 @@ export default function PlayerProfilePage() {
     );
   }
 
-  // Build radar chart data
-  const radarChartData = radarData ? {
-    labels: RADAR_LABELS,
-    datasets: [{
-      label: `${player.first_name} ${player.last_name}`,
-      data: [
-        radarData.normalized.goalsPerMatch,
-        radarData.normalized.shotsOnTargetPerMatch,
-        radarData.normalized.assistsPerMatch,
-        radarData.normalized.recoveriesPerMatch,
-        100 - radarData.normalized.ballLossPerMatch, // inverted
-        Math.max(0, Math.min(100, radarData.normalized.plusMinus + 50)),
-        radarData.normalized.avgPlaytime,
-      ],
-      backgroundColor: `${T.navy}26`,
-      borderColor: T.navy,
-      borderWidth: 2,
-      pointBackgroundColor: T.navy,
-      pointRadius: 4,
-    }],
-  } : null;
-
-  const radarOptions = {
-    responsive: true,
-    maintainAspectRatio: true,
-    scales: {
-      r: {
-        min: 0, max: 100, ticks: { display: false, stepSize: 25 },
-        grid: { color: T.divider },
-        pointLabels: { font: { size: 11 }, color: T.textMuted },
-        angleLines: { color: T.border },
-      },
-    },
-    plugins: {
-      legend: { display: false },
-      tooltip: { enabled: true },
-    },
-  };
-
   const initials = `${player.first_name?.[0] ?? ''}${player.last_name?.[0] ?? ''}`.toUpperCase();
 
   // Assiduité = séances passées où le joueur est convoqué, toutes équipes confondues.
@@ -385,17 +341,26 @@ export default function PlayerProfilePage() {
 
         {/* ── Radar chart ────────────────────────────────────────── */}
         <Section title="Profil de performance" icon={<Activity size={14} color={T.navy} />}>
-          {radarChartData ? (
-            <div style={{ maxWidth: 320, margin: '0 auto', paddingTop: 4 }}>
-              <RadarChartWrapper data={radarChartData} options={radarOptions as any} />
-            </div>
+          {radarData && radarData.matchCount > 0 ? (
+            <PlayerPerformanceProfile
+              data={radarData}
+              isGoalkeeper={isGoalkeeper(player.position)}
+              colors={{
+                surface: T.cardBg, track: T.cardBg2, border: T.border, text: T.text, textMuted: T.textMuted, accent: T.blue,
+                tones: {
+                  low: T.red, mid: T.amber, good: T.green, elite: theme.colors.chartSeries[4],
+                  Finition: theme.colors.chartSeries[4], But: theme.colors.chartSeries[4],
+                  Création: theme.colors.chartSeries[5], Ballon: T.green, Impact: T.amber,
+                },
+              }}
+            />
           ) : statsLoading ? (
             <div style={{ display: 'flex', justifyContent: 'center', padding: '24px 0' }}>
               <Loader2 size={20} color={T.textFaint} style={{ animation: 'spin 1s linear infinite' }} />
             </div>
           ) : (
             <p style={{ fontSize: 13, color: T.textFaint, textAlign: 'center', padding: '16px 0', margin: 0 }}>
-              Pas encore assez de données pour afficher le radar.
+              Pas encore assez de données pour afficher le profil.
             </p>
           )}
         </Section>

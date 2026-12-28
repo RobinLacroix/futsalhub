@@ -1,5 +1,6 @@
 import { supabase } from '../supabase';
 import type { Player, PlayerStatus, Team } from '../../types';
+import { computePerformance, type PerformanceData, type ProfileEventRow } from '../performanceProfile';
 
 export interface PlayerWithTeams {
   player: Player;
@@ -497,58 +498,18 @@ export async function getSquadBulkStats(
   return stats;
 }
 
-// ─── Radar de performance ──────────────────────────────────────────────────
-
-/** Stats par match (+ +/- en total saison) — clés communes à raw / squadMax / squadAvg */
-export interface RadarPerMatchStats {
-  avgPlaytimeSec: number;        // temps de jeu moyen par match (en secondes)
-  goalsPerMatch: number;
-  shotsOnTargetPerMatch: number;
-  totalShotsPerMatch: number;
-  assistsPerMatch: number;
-  recoveriesPerMatch: number;
-  ballLossPerMatch: number;
-  plusMinus: number;             // total saison
-  savesPerMatch: number;         // arrêts par match (tirs cadrés adverses stoppés, gardien)
-  savePercentage: number;        // % arrêts sur la saison (0-100), échelle absolue
-  goalsConcededPerMatch: number; // buts adverses quand le gardien était sur le terrain / match
-}
-
-export interface PlayerRadarRaw extends RadarPerMatchStats {
-  matchCount: number;            // matchs joués (dénominateur)
-  matchesWithTime: number;       // matchs avec time_played > 0
-}
-
-export interface PlayerRadarResult {
-  raw: PlayerRadarRaw;
-  normalized: {                  // 0-100 relatif au max de l'effectif
-    avgPlaytime: number;
-    goalsPerMatch: number;
-    shotsOnTargetPerMatch: number;
-    totalShotsPerMatch: number;
-    assistsPerMatch: number;
-    recoveriesPerMatch: number;
-    ballLossPerMatch: number;
-    plusMinus: number;
-    savesPerMatch: number;
-    goalsConcededPerMatch: number;
-    savePercentage: number;      // échelle absolue : 0-100 (pas normalisé par le max)
-  };
-  squadMax: RadarPerMatchStats;  // meilleur joueur de l'effectif pour chaque stat
-  squadAvg: RadarPerMatchStats;  // moyenne de l'effectif (joueurs avec matchCount > 0)
-}
+// ─── Profil de performance ──────────────────────────────────────────────────
 
 /**
- * Calcule les stats radar pour un joueur, en per-match (sauf +/- total saison).
- * Normalise (0-100) selon le max de l'effectif.
- * Retourne aussi les max et moyennes de l'effectif pour l'affichage du tooltip.
+ * Profil de performance d'un joueur, en cumul et ramené à 20 min de jeu.
+ * Calcul dans `lib/performanceProfile.ts`.
  */
 export async function getPlayerRadarStats(
   playerId: string,
   teamId: string,
   filter: MatchTypeFilter = 'all',
   season?: string,
-): Promise<PlayerRadarResult> {
+): Promise<PerformanceData> {
   // 1. Matchs de l'équipe
   let matchesQ = supabase
     .from('matches')
@@ -568,164 +529,37 @@ export async function getPlayerRadarStats(
   const matchIds = matches.map((m) => m.id as string);
 
   // 2. Événements de match
-  type EventRow = { match_id: string; player_id: string | null; event_type: string; players_on_field: string[] | null };
-  let events: EventRow[] = [];
+  let events: ProfileEventRow[] = [];
   if (matchIds.length > 0) {
     const { data: eventsData, error: eventsError } = await supabase
       .from('match_events')
-      .select('match_id, player_id, event_type, players_on_field')
+      .select('match_id, half, match_time_seconds, player_id, event_type, players_on_field')
       .in('match_id', matchIds);
     if (eventsError) throw eventsError;
-    events = (eventsData ?? []) as EventRow[];
+    events = (eventsData ?? []) as ProfileEventRow[];
   }
-  // Matchs jamais suivis en direct (aucun match_events) : leurs passes déc.
-  // ne peuvent venir que de matches.players (saisie calendrier), sinon ce
-  // match contribue zéro au radar alors que la saisie existe.
-  const trackedMatchIds = new Set(events.map((ev) => ev.match_id));
 
-  // 3. Agrégation par joueur
-  type Acc = {
-    matchCount: number; matchesWithTime: number; totalTimeSec: number;
-    goals: number; shotsOnTarget: number; totalShots: number;
-    assists: number; recoveries: number; ballLoss: number; plusMinus: number;
-    saves: number;               // arrêts gardien : opponent_shot_on_target quand sur le terrain
-    goalsConcededOnField: number; // buts adverses quand le gardien est sur le terrain
-  };
-  const initAcc = (): Acc => ({
-    matchCount: 0, matchesWithTime: 0, totalTimeSec: 0,
-    goals: 0, shotsOnTarget: 0, totalShots: 0,
-    assists: 0, recoveries: 0, ballLoss: 0, plusMinus: 0,
-    saves: 0, goalsConcededOnField: 0,
-  });
-  const per = new Map<string, Acc>();
-  const ensure = (id: string) => { if (!per.has(id)) per.set(id, initAcc()); return per.get(id)!; };
-
-  // Depuis matches.players JSON → temps de jeu + nb matchs joués (+ passes
-  // déc. de repli pour les matchs jamais suivis en direct, voir plus haut)
-  for (const m of matches) {
-    if (!m.players) continue;
-    let arr: Array<{ id: string; time_played?: number; assists?: number }>;
-    try { arr = Array.isArray(m.players) ? m.players : JSON.parse(m.players as string); }
-    catch { continue; }
-    const isUntracked = !trackedMatchIds.has(m.id as string);
-    for (const p of arr) {
-      const acc = ensure(p.id);
-      acc.matchCount++;
-      const sec = Number(p.time_played) || 0;
-      if (sec > 0) { acc.totalTimeSec += sec; acc.matchesWithTime++; }
-      if (isUntracked) acc.assists += Number(p.assists) || 0;
+  // 3. Gardiens, à exclure du classement des joueurs de champ
+  let goalkeeperIds: Set<string> | null = null;
+  const { data: gkIds, error: gkError } = await supabase.rpc('get_team_goalkeeper_ids', { p_team_id: teamId });
+  if (!gkError) {
+    goalkeeperIds = new Set((gkIds ?? []) as string[]);
+  } else {
+    // Migration 20261228130000 absente : le staff peut lire les postes lui-même.
+    // Un joueur ne voit que sa propre fiche, on renonce alors au classement.
+    const { data: roster } = await supabase
+      .from('player_teams')
+      .select('players (id, position)')
+      .eq('team_id', teamId);
+    const visible = (roster ?? [])
+      .map((r) => r.players as unknown as { id: string; position: string | null } | null)
+      .filter((p) => p !== null);
+    if (visible.length > 1) {
+      goalkeeperIds = new Set(
+        visible.filter((p) => (p.position ?? '').toLowerCase().startsWith('gardien')).map((p) => p.id),
+      );
     }
   }
 
-  // Depuis match_events → stats individuelles
-  for (const ev of events) {
-    const pid = ev.player_id;
-    if (pid) {
-      const acc = ensure(pid);
-      switch (ev.event_type) {
-        case 'goal':           acc.goals++; acc.shotsOnTarget++; acc.totalShots++; break;
-        case 'shot_on_target': acc.shotsOnTarget++; acc.totalShots++; break;
-        case 'shot':           acc.totalShots++; break;
-        case 'assist':         acc.assists++; break;
-        case 'recovery':
-        case 'ball_recovery':  acc.recoveries++; break;
-        case 'ball_loss':      acc.ballLoss++; break;
-      }
-    }
-    // +/- et arrêts via players_on_field
-    if (ev.event_type === 'goal' || ev.event_type === 'opponent_goal' || ev.event_type === 'opponent_shot_on_target') {
-      const onField = (ev.players_on_field as string[]) ?? [];
-      for (const p2 of onField) {
-        if (ev.event_type === 'goal')                         ensure(p2).plusMinus++;
-        else if (ev.event_type === 'opponent_goal')         { ensure(p2).plusMinus--; ensure(p2).goalsConcededOnField++; }
-        else if (ev.event_type === 'opponent_shot_on_target') ensure(p2).saves++;
-      }
-    }
-  }
-
-  // 4. Calcule les ratios par match pour un joueur donné
-  const toRatios = (acc: Acc): RadarPerMatchStats => {
-    const mc = acc.matchCount || 1;
-    return {
-      avgPlaytimeSec:           acc.matchesWithTime > 0 ? acc.totalTimeSec / acc.matchesWithTime : 0,
-      goalsPerMatch:            acc.goals / mc,
-      shotsOnTargetPerMatch:    acc.shotsOnTarget / mc,
-      totalShotsPerMatch:       acc.totalShots / mc,
-      assistsPerMatch:         acc.assists / mc,
-      recoveriesPerMatch:       acc.recoveries / mc,
-      ballLossPerMatch:         acc.ballLoss / mc,
-      plusMinus:                acc.plusMinus,
-      savesPerMatch:            acc.saves / mc,
-      goalsConcededPerMatch:    acc.goalsConcededOnField / mc,
-      savePercentage:           acc.saves + acc.goalsConcededOnField > 0
-                                  ? (acc.saves / (acc.saves + acc.goalsConcededOnField)) * 100
-                                  : 0,
-    };
-  };
-
-  // 5. Squad max & avg (uniquement les joueurs ayant au moins 1 match)
-  const squadRatios = Array.from(per.values())
-    .filter(acc => acc.matchCount > 0)
-    .map(toRatios);
-
-  const squadMax: RadarPerMatchStats = {
-    avgPlaytimeSec:        Math.max(0, ...squadRatios.map(r => r.avgPlaytimeSec)),
-    goalsPerMatch:         Math.max(0, ...squadRatios.map(r => r.goalsPerMatch)),
-    shotsOnTargetPerMatch: Math.max(0, ...squadRatios.map(r => r.shotsOnTargetPerMatch)),
-    totalShotsPerMatch:    Math.max(0, ...squadRatios.map(r => r.totalShotsPerMatch)),
-    assistsPerMatch:      Math.max(0, ...squadRatios.map(r => r.assistsPerMatch)),
-    recoveriesPerMatch:    Math.max(0, ...squadRatios.map(r => r.recoveriesPerMatch)),
-    ballLossPerMatch:      Math.max(0, ...squadRatios.map(r => r.ballLossPerMatch)),
-    plusMinus:             Math.max(0, ...squadRatios.map(r => r.plusMinus)),
-    savesPerMatch:            Math.max(0, ...squadRatios.map(r => r.savesPerMatch)),
-    goalsConcededPerMatch:    Math.max(0, ...squadRatios.map(r => r.goalsConcededPerMatch)),
-    savePercentage:           Math.max(0, ...squadRatios.map(r => r.savePercentage)),
-  };
-
-  const avg = (arr: number[]) => arr.length > 0 ? arr.reduce((a, b) => a + b, 0) / arr.length : 0;
-  const squadAvg: RadarPerMatchStats = {
-    avgPlaytimeSec:        avg(squadRatios.map(r => r.avgPlaytimeSec)),
-    goalsPerMatch:         avg(squadRatios.map(r => r.goalsPerMatch)),
-    shotsOnTargetPerMatch: avg(squadRatios.map(r => r.shotsOnTargetPerMatch)),
-    totalShotsPerMatch:    avg(squadRatios.map(r => r.totalShotsPerMatch)),
-    assistsPerMatch:      avg(squadRatios.map(r => r.assistsPerMatch)),
-    recoveriesPerMatch:    avg(squadRatios.map(r => r.recoveriesPerMatch)),
-    ballLossPerMatch:      avg(squadRatios.map(r => r.ballLossPerMatch)),
-    plusMinus:             avg(squadRatios.map(r => r.plusMinus)),
-    savesPerMatch:            avg(squadRatios.map(r => r.savesPerMatch)),
-    goalsConcededPerMatch:    avg(squadRatios.map(r => r.goalsConcededPerMatch)),
-    savePercentage:           avg(squadRatios.map(r => r.savePercentage)),
-  };
-
-  // 6. Stats du joueur cible
-  const playerAcc = per.get(playerId) ?? initAcc();
-  const playerRatios = toRatios(playerAcc);
-
-  const raw: PlayerRadarRaw = {
-    ...playerRatios,
-    matchCount:       playerAcc.matchCount,
-    matchesWithTime:  playerAcc.matchesWithTime,
-  };
-
-  // 7. Normalise 0-100 selon le max de l'effectif
-  const norm = (val: number, max: number) => max > 0 ? Math.round(Math.max(0, val / max) * 100) : 0;
-
-  return {
-    raw,
-    normalized: {
-      avgPlaytime:           norm(playerRatios.avgPlaytimeSec,        squadMax.avgPlaytimeSec),
-      goalsPerMatch:         norm(playerRatios.goalsPerMatch,         squadMax.goalsPerMatch),
-      shotsOnTargetPerMatch: norm(playerRatios.shotsOnTargetPerMatch, squadMax.shotsOnTargetPerMatch),
-      totalShotsPerMatch:    norm(playerRatios.totalShotsPerMatch,    squadMax.totalShotsPerMatch),
-      assistsPerMatch:      norm(playerRatios.assistsPerMatch,      squadMax.assistsPerMatch),
-      recoveriesPerMatch:    norm(playerRatios.recoveriesPerMatch,    squadMax.recoveriesPerMatch),
-      ballLossPerMatch:      norm(playerRatios.ballLossPerMatch,      squadMax.ballLossPerMatch),
-      plusMinus:             norm(Math.max(0, playerRatios.plusMinus), squadMax.plusMinus),
-      savesPerMatch:         norm(playerRatios.savesPerMatch, squadMax.savesPerMatch),
-      goalsConcededPerMatch: norm(playerRatios.goalsConcededPerMatch, squadMax.goalsConcededPerMatch),
-      savePercentage:        Math.round(Math.max(0, Math.min(100, playerRatios.savePercentage))),
-    },
-    squadMax,
-    squadAvg,
-  };
+  return computePerformance(matches as { id: string; players: unknown }[], events, playerId, goalkeeperIds);
 }

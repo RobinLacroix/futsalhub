@@ -286,30 +286,45 @@ export default function MatchReportPage() {
 
   const count = (arr: EventRow[], ...types: string[]) => arr.filter(e => types.includes(e.event_type)).length
 
-  const ourShotsOnTarget = count(events, 'shot_on_target')
+  // Chaque but écrit déjà son tir cadré : il ne se rajoute pas. Côté adverse,
+  // l'historique saisi sur le web n'a pas cette paire : on n'ajoute que les buts
+  // sans tir cadré à la même seconde.
+  const oppOnTarget = (arr: EventRow[]) => {
+    const at = (e: EventRow) => `${e.half}:${e.match_time_seconds}`
+    const shots = arr.filter(e => e.event_type === 'opponent_shot_on_target')
+    const free = shots.map(at)
+    const unpaired = arr.filter(e => {
+      if (e.event_type !== 'opponent_goal') return false
+      const i = free.indexOf(at(e))
+      if (i >= 0) free.splice(i, 1)
+      return i < 0
+    })
+    return shots.length + unpaired.length
+  }
+
+  const shotsCadres = count(events, 'shot_on_target')
   const ourShotsOff = count(events, 'shot')
-  const ourTotalShots = ourShotsOnTarget + ourShotsOff + match.score_team
-  const oppShotsOnTarget = count(events, 'opponent_shot_on_target')
+  const ourTotalShots = shotsCadres + ourShotsOff
+  const oppShotsOnTarget = oppOnTarget(events)
   const oppShotsOff = count(events, 'opponent_shot')
-  const oppTotalShots = oppShotsOnTarget + oppShotsOff + match.score_opponent
+  const oppTotalShots = oppShotsOnTarget + oppShotsOff
 
   const recoveries = count(events, 'recovery', 'ball_recovery')
-  const shotsCadres = ourShotsOnTarget + match.score_team
   const efficiency = shotsCadres > 0 ? Math.round((match.score_team / shotsCadres) * 100) : 0
 
   const shotsChartData = [
     {
       name: '1ère MT',
-      'Cadrés': count(h1, 'shot_on_target') + count(h1, 'goal'),
+      'Cadrés': count(h1, 'shot_on_target'),
       'Non cadrés': count(h1, 'shot'),
-      'Cadrés adv.': count(h1, 'opponent_shot_on_target') + count(h1, 'opponent_goal'),
+      'Cadrés adv.': oppOnTarget(h1),
       'Non cadrés adv.': count(h1, 'opponent_shot'),
     },
     {
       name: '2ème MT',
-      'Cadrés': count(h2, 'shot_on_target') + count(h2, 'goal'),
+      'Cadrés': count(h2, 'shot_on_target'),
       'Non cadrés': count(h2, 'shot'),
-      'Cadrés adv.': count(h2, 'opponent_shot_on_target') + count(h2, 'opponent_goal'),
+      'Cadrés adv.': oppOnTarget(h2),
       'Non cadrés adv.': count(h2, 'opponent_shot'),
     },
   ]
@@ -508,7 +523,7 @@ export default function MatchReportPage() {
         <div className="grid grid-cols-4 gap-3 mb-6">
           {[
             { icon: '🎯', label: 'Tirs', value: ourTotalShots, sub: `${oppTotalShots} adv.` },
-            { icon: '⚽', label: 'Cadrés', value: shotsCadres, sub: `${oppShotsOnTarget + match.score_opponent} adv.` },
+            { icon: '⚽', label: 'Cadrés', value: shotsCadres, sub: `${oppShotsOnTarget} adv.` },
             { icon: '💪', label: 'Récupérations', value: recoveries, sub: '' },
             { icon: '📊', label: 'Efficacité', value: efficiency > 0 ? `${efficiency}%` : '—', sub: 'buts / tirs cadrés' },
           ].map(s => (

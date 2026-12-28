@@ -55,15 +55,11 @@ import { positionStyle, strongFootLabel } from './players/positions';
 import { fmPalette, sessionColor, type FMPalette, type SessionStatus } from './players/fmPalette';
 import { PlayerAccountLink } from './players/PlayerAccountLink';
 import { PlayerTestsSection } from './players/PlayerTestsSection';
-import {
-  RadarChart,
-  FeedbackLineChart,
-  RatingLineChart,
-  FIELD_AXES,
-  GK_AXES,
-} from './players/PlayerCharts';
+import { FeedbackLineChart, RatingLineChart } from './players/PlayerCharts';
+import { PlayerPerformanceProfile } from './players/PlayerPerformanceProfile';
 import type { Player, Team, PlayerEvent, PlayerEventType, PainReportGroup } from '../types';
-import type { MatchTypeFilter, PlayerRadarResult } from '../lib/services/players';
+import type { MatchTypeFilter } from '../lib/services/players';
+import type { PerformanceData } from '../lib/performanceProfile';
 import type { PlayerFeedbackRow } from '../lib/services/feedback';
 
 // ─── Types publics ────────────────────────────────────────────────────────────
@@ -96,7 +92,7 @@ export interface PlayerDetailViewProps {
   playerTeams: Team[];
   availableTeams: Team[];
   stats: PlayerStats | null;
-  radarData: PlayerRadarResult | null;
+  radarData: PerformanceData | null;
   radarLoading: boolean;
   feedbackRows: PlayerFeedbackRow[];
   feedbackLoading: boolean;
@@ -584,20 +580,17 @@ export function PlayerDetailView({
           </FMSection>
         )}
 
-        {/* ── Radar ──────────────────────────────────────────────────────── */}
-        <FMSection title="Radar de performance" p={p}>
+        {/* ── Profil ─────────────────────────────────────────────────────── */}
+        <FMSection title="Profil de performance" p={p}>
           {radarLoading ? (
             <SkeletonList rows={3} />
-          ) : radarData && Object.values(radarData.normalized).some((v) => v > 0) ? (
-            <RadarChart
-              data={radarData}
-              axes={isGoalkeeper(player.position) ? GK_AXES : FIELD_AXES}
-            />
+          ) : radarData && radarData.matchCount > 0 ? (
+            <PlayerPerformanceProfile data={radarData} isGoalkeeper={isGoalkeeper(player.position)} />
           ) : (
             <EmptyState
               icon="analytics-outline"
               title="Pas encore de données"
-              description="Le radar se remplit à partir des événements saisis dans le match recorder."
+              description="Le profil se remplit à partir des événements saisis dans le match recorder."
               compact
             />
           )}

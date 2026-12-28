@@ -32,7 +32,7 @@ import { useActiveTeam } from '../../../hooks/useActiveTeam';
 import { useActiveSeasonContext } from '../../../contexts/ActiveSeasonContext';
 import { useUserClub } from '../../../hooks/useUserClub';
 import { playersService } from '@/lib/services/playersService';
-import type { PlayerRadarResult, RadarPerMatchStats } from '@/lib/services/playersService';
+import type { PerformanceData } from '@/lib/performanceProfile';
 import { matchesService } from '@/lib/services/matchesService';
 import { matchRatingsService } from '@/lib/services/matchRatingsService';
 import { trainingsService } from '@/lib/services/trainingsService';
@@ -53,12 +53,8 @@ import {
   Tooltip,
   Legend,
   ResponsiveContainer,
-  RadarChart,
-  Radar,
-  PolarGrid,
-  PolarAngleAxis,
-  PolarRadiusAxis,
 } from 'recharts';
+import PlayerPerformanceProfile, { type ProfileColors } from '../../../components/PlayerPerformanceProfile';
 
 // ─── Design tokens (FM light theme) ────────────────────────────────────────
 const T = {
@@ -69,6 +65,14 @@ const T = {
   textMuted:  '#697585',
   accent:     '#3B82F6',
   accentAmber:'#FFB020',
+};
+
+const PROFILE_COLORS: ProfileColors = {
+  surface: T.cardBg, track: T.pageBg, border: T.border, text: T.text, textMuted: T.textMuted, accent: T.accent,
+  tones: {
+    low: '#DC2626', mid: '#F59E0B', good: '#16A34A', elite: '#2563EB',
+    Finition: '#2563EB', But: '#2563EB', Création: '#A855F7', Ballon: '#0D9488', Impact: '#F59E0B',
+  },
 };
 
 type TrainingSessionStatus = 'present' | 'late' | 'absent' | 'injured' | 'not_recorded';
@@ -116,85 +120,6 @@ function groupByMonth(sessions: CalendarSession[]) {
   }
   return Array.from(map.entries()).map(([month, items]) => ({ month, items }));
 }
-
-function fmtTimeSec(sec: number): string {
-  const min = Math.round(sec / 60);
-  if (min >= 60) {
-    const h = Math.floor(min / 60);
-    const m = min % 60;
-    return m > 0 ? `${h}h${m}` : `${h}h`;
-  }
-  return `${min}min`;
-}
-
-function fmtPerMatch(val: number): string {
-  if (val === 0) return '0';
-  if (val >= 10) return Math.round(val).toString();
-  if (val >= 1)  return val.toFixed(1);
-  return val.toFixed(2);
-}
-
-// ─── Radar axis definitions (normalized 0-100) ─────────────────────────────
-
-const fmtPlusMinus = (v: number) => { const r = Math.round(v); return r >= 0 ? `+${r}` : String(r); };
-const fmtPercent   = (v: number) => `${Math.round(v)} %`;
-
-interface RadarAxisDef {
-  normKey: keyof PlayerRadarResult['normalized'];
-  rawKey:  keyof RadarPerMatchStats;
-  label:   string;
-  format:  (v: number) => string;
-}
-
-const FIELD_AXES: RadarAxisDef[] = [
-  { normKey: 'avgPlaytime',           rawKey: 'avgPlaytimeSec',        label: 'Tps jeu',     format: fmtTimeSec     },
-  { normKey: 'goalsPerMatch',         rawKey: 'goalsPerMatch',         label: 'Buts',        format: fmtPerMatch    },
-  { normKey: 'shotsOnTargetPerMatch', rawKey: 'shotsOnTargetPerMatch', label: 'T.cadrés',   format: fmtPerMatch    },
-  { normKey: 'totalShotsPerMatch',    rawKey: 'totalShotsPerMatch',    label: 'T.totaux',   format: fmtPerMatch    },
-  { normKey: 'assistsPerMatch',       rawKey: 'assistsPerMatch',       label: 'Passes déc.', format: fmtPerMatch    },
-  { normKey: 'recoveriesPerMatch',    rawKey: 'recoveriesPerMatch',    label: 'Récup.',      format: fmtPerMatch    },
-  { normKey: 'ballLossPerMatch',      rawKey: 'ballLossPerMatch',      label: 'Pertes',      format: fmtPerMatch    },
-  { normKey: 'plusMinus',             rawKey: 'plusMinus',             label: '+/-',         format: fmtPlusMinus   },
-];
-
-const GK_AXES: RadarAxisDef[] = [
-  { normKey: 'avgPlaytime',           rawKey: 'avgPlaytimeSec',        label: 'Min/m',     format: fmtTimeSec   },
-  { normKey: 'savesPerMatch',         rawKey: 'savesPerMatch',         label: 'Arrêts',    format: fmtPerMatch  },
-  { normKey: 'savePercentage',        rawKey: 'savePercentage',        label: '% Arrêts',  format: fmtPercent   },
-  { normKey: 'recoveriesPerMatch',    rawKey: 'recoveriesPerMatch',    label: 'Récup.',    format: fmtPerMatch  },
-  { normKey: 'goalsConcededPerMatch', rawKey: 'goalsConcededPerMatch', label: 'Buts enc.', format: fmtPerMatch  },
-];
-
-// ─── Stat definitions for the performance grid ─────────────────────────────
-
-type StatDefKey = keyof PlayerRadarResult['raw'];
-
-interface StatDef {
-  key: StatDefKey;
-  label: string;
-  sublabel: string;
-  color: string;
-  format: (v: number) => string;
-}
-
-const FIELD_STAT_DEFS: StatDef[] = [
-  { key: 'avgPlaytimeSec',        label: 'Tps de jeu',      sublabel: 'par match',  color: '#2563eb', format: fmtTimeSec },
-  { key: 'goalsPerMatch',         label: 'Buts',            sublabel: 'par match',  color: '#f59e0b', format: fmtPerMatch },
-  { key: 'shotsOnTargetPerMatch', label: 'Tirs cadrés',     sublabel: 'par match',  color: '#0891b2', format: fmtPerMatch },
-  { key: 'totalShotsPerMatch',    label: 'Tirs totaux',     sublabel: 'par match',  color: '#6366f1', format: fmtPerMatch },
-  { key: 'assistsPerMatch',       label: 'Passes déc.',     sublabel: 'par match',  color: '#a855f7', format: fmtPerMatch },
-  { key: 'recoveriesPerMatch',    label: 'Récupérations',   sublabel: 'par match',  color: '#16a34a', format: fmtPerMatch },
-  { key: 'ballLossPerMatch',      label: 'Pertes de balle', sublabel: 'par match',  color: '#dc2626', format: fmtPerMatch },
-  { key: 'plusMinus',             label: '+/-',             sublabel: 'cette saison', color: '#7c3aed', format: (v) => { const r = Math.round(v); return r >= 0 ? `+${r}` : String(r); } },
-];
-
-const GK_STAT_DEFS: StatDef[] = [
-  { key: 'avgPlaytimeSec',           label: 'Tps de jeu',       sublabel: 'par match',   color: '#2563eb', format: fmtTimeSec },
-  { key: 'savesPerMatch',            label: 'Arrêts',           sublabel: 'par match',   color: '#16a34a', format: fmtPerMatch },
-  { key: 'savePercentage',           label: '% Arrêts',         sublabel: 'cette saison', color: '#0891b2', format: (v) => `${Math.round(v)}%` },
-  { key: 'recoveriesPerMatch',       label: 'Récupérations',    sublabel: 'par match',   color: '#d97706', format: fmtPerMatch },
-  { key: 'goalsConcededPerMatch',    label: 'Buts encaissés',   sublabel: 'par match',   color: '#dc2626', format: fmtPerMatch },
-];
 
 // ─── Main component ─────────────────────────────────────────────────────────
 
@@ -247,7 +172,7 @@ export default function PlayerProfilePage() {
   const [feedbackMetric, setFeedbackMetric] = useState<'auto_evaluation' | 'rpe' | 'physical_form' | 'pleasure'>('auto_evaluation');
   const [matchTypeFilter, setMatchTypeFilter] = useState<'all' | 'Championnat' | 'Coupe' | 'Amical'>('all');
 
-  const [radarData, setRadarData] = useState<PlayerRadarResult | null>(null);
+  const [radarData, setRadarData] = useState<PerformanceData | null>(null);
   const [radarLoading, setRadarLoading] = useState(false);
 
   // Courbe d'évolution de la note data (Volet B) sur les matchs de la saison/filtre.
@@ -521,26 +446,7 @@ export default function PlayerProfilePage() {
 
   const initials = `${player.first_name?.[0] || ''}${player.last_name?.[0] || ''}`.toUpperCase();
   const isGK = isGoalkeeper(player.position);
-  const statDefs = isGK ? GK_STAT_DEFS : FIELD_STAT_DEFS;
-  const radarAxes = isGK ? GK_AXES : FIELD_AXES;
-  const hasRealStats = radarData !== null && radarData.raw.matchCount > 0;
-
-  const normAvg = (rawKey: keyof RadarPerMatchStats) => {
-    if (!radarData) return 0;
-    const max = radarData.squadMax[rawKey];
-    return max > 0 ? Math.round(Math.max(0, radarData.squadAvg[rawKey] / max) * 100) : 0;
-  };
-
-  const radarChartData = radarAxes.map(axis => ({
-    subject:     axis.label,
-    value:       radarData ? radarData.normalized[axis.normKey] : 0,
-    avgValue:    normAvg(axis.rawKey),
-    rawValue:    radarData ? (radarData.raw[axis.rawKey] as number) : 0,
-    rawAvgValue: radarData ? radarData.squadAvg[axis.rawKey] : 0,
-    rawMaxValue: radarData ? radarData.squadMax[axis.rawKey] : 0,
-    fmt:         axis.format,
-    fullMark:    100,
-  }));
+  const hasRealStats = radarData !== null && radarData.matchCount > 0;
 
   // Attendance from allSessions
   // Assiduité = séances passées où le joueur est convoqué, toutes équipes confondues.
@@ -743,97 +649,11 @@ export default function PlayerProfilePage() {
           ) : (
             <>
               <p className="text-xs mb-5" style={{ color: T.textMuted }}>
-                Basé sur {radarData!.raw.matchCount} match{radarData!.raw.matchCount > 1 ? 's' : ''} joué{radarData!.raw.matchCount > 1 ? 's' : ''}
+                Basé sur {radarData!.matchCount} match{radarData!.matchCount > 1 ? 's' : ''} joué{radarData!.matchCount > 1 ? 's' : ''}
                 {isGK ? ' · Axes gardien (5 axes)' : ' · Joueur de champ (8 axes)'}
               </p>
 
-              {/* Radar + stats grid side by side */}
-              <div className="flex flex-col lg:flex-row gap-6 items-start">
-
-                {/* Radar chart */}
-                <div className="w-full lg:w-80 shrink-0 h-80">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <RadarChart cx="50%" cy="50%" outerRadius="68%" data={radarChartData}>
-                      <PolarGrid stroke={T.border} />
-                      <PolarAngleAxis
-                        dataKey="subject"
-                        tick={{ fill: T.textMuted, fontSize: 11, fontWeight: 500 }}
-                      />
-                      <PolarRadiusAxis
-                        angle={90}
-                        domain={[0, 100]}
-                        tick={{ fill: T.textMuted, fontSize: 9 }}
-                        tickCount={4}
-                      />
-                      <Radar
-                        name="Moy. effectif"
-                        dataKey="avgValue"
-                        stroke="#94a3b8"
-                        fill="#94a3b8"
-                        fillOpacity={0.12}
-                        strokeDasharray="5 3"
-                        dot={false}
-                      />
-                      <Radar
-                        name="Joueur"
-                        dataKey="value"
-                        stroke={T.accent}
-                        fill={T.accent}
-                        fillOpacity={0.18}
-                        dot={{ r: 3, fill: T.accent }}
-                      />
-                      <Legend
-                        iconSize={8}
-                        wrapperStyle={{ fontSize: 11, paddingTop: 4 }}
-                        formatter={(name) => <span style={{ color: T.textMuted }}>{name}</span>}
-                      />
-                      <Tooltip
-                        content={({ active, payload }) => {
-                          if (!active || !payload?.length) return null;
-                          const pt = payload[0]?.payload as typeof radarChartData[0];
-                          if (!pt) return null;
-                          const rows = [
-                            { label: 'Joueur',        value: pt.fmt(pt.rawValue),    color: T.accent  },
-                            { label: 'Moy. effectif', value: pt.fmt(pt.rawAvgValue), color: '#94a3b8' },
-                            { label: 'Max effectif',  value: pt.fmt(pt.rawMaxValue), color: T.textMuted },
-                          ];
-                          return (
-                            <div style={{ background: T.cardBg, border: `1px solid ${T.border}`, borderRadius: 8, padding: '8px 12px', fontSize: 12, lineHeight: 1.7 }}>
-                              <p style={{ fontWeight: 700, color: T.text, marginBottom: 4 }}>{pt.subject}</p>
-                              {rows.map(r => (
-                                <p key={r.label} style={{ color: T.textMuted }}>
-                                  <span style={{ color: r.color, fontWeight: 700 }}>{r.value}</span>
-                                  {' '}{r.label}
-                                </p>
-                              ))}
-                            </div>
-                          );
-                        }}
-                      />
-                    </RadarChart>
-                  </ResponsiveContainer>
-                </div>
-
-                {/* Real stats grid */}
-                <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 gap-3 w-full">
-                  {statDefs.map(def => {
-                    const val = radarData!.raw[def.key] as number;
-                    return (
-                      <div
-                        key={def.key}
-                        className="rounded-xl p-3.5 flex flex-col gap-0.5"
-                        style={{ background: T.pageBg, border: `1px solid ${T.border}` }}
-                      >
-                        <p className="text-xl font-black leading-none" style={{ color: def.color }}>
-                          {def.format(val)}
-                        </p>
-                        <p className="text-sm font-semibold leading-tight mt-1" style={{ color: T.text }}>{def.label}</p>
-                        <p className="text-xs" style={{ color: T.textMuted }}>{def.sublabel}</p>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+              <PlayerPerformanceProfile data={radarData!} isGoalkeeper={isGK} colors={PROFILE_COLORS} />
             </>
           )}
         </div>

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import type { PerformanceData } from '../../../lib/performanceProfile';
 import { View, StyleSheet, Alert } from 'react-native';
 import { useLocalSearchParams, useRouter, Stack } from 'expo-router';
 import { format, isValid, parse } from 'date-fns';
@@ -15,7 +16,6 @@ import {
   addPlayerToTeam,
   removePlayerFromTeam,
   type MatchTypeFilter,
-  type PlayerRadarResult,
 } from '../../../lib/services/players';
 import { getPlayerTrainingCalendar } from '../../../lib/services/trainings';
 import { getMatchesByTeam } from '../../../lib/services/matches';
@@ -90,7 +90,7 @@ export default function PlayerDetailScreen() {
   const [matchFilter, setMatchFilter] = useState<MatchTypeFilter>('all');
   const [updatingTeamId, setUpdatingTeamId] = useState<string | null>(null);
 
-  const [radarData, setRadarData]       = useState<PlayerRadarResult | null>(null);
+  const [radarData, setRadarData]       = useState<PerformanceData | null>(null);
   const [radarLoading, setRadarLoading] = useState(false);
   const [feedbackRows, setFeedbackRows]       = useState<PlayerFeedbackRow[]>([]);
   const [feedbackLoading, setFeedbackLoading] = useState(false);

@@ -1,3 +1,4 @@
+import type { PerformanceData } from '../../lib/performanceProfile';
 import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
@@ -12,7 +13,6 @@ import {
   getPlayerStats,
   getPlayerRadarStats,
   type MatchTypeFilter,
-  type PlayerRadarResult,
 } from '../../lib/services/players';
 import { getPlayerTrainingCalendar } from '../../lib/services/trainings';
 import { getMyOwnFeedbackHistory, type PlayerFeedbackRow } from '../../lib/services/feedback';
@@ -40,7 +40,7 @@ export default function PlayerProfileScreen() {
 
   const [teamId, setTeamId]               = useState<string | null>(null);
   const [stats, setStats]                 = useState<PlayerStats | null>(null);
-  const [radarData, setRadarData]         = useState<PlayerRadarResult | null>(null);
+  const [radarData, setRadarData]         = useState<PerformanceData | null>(null);
   const [radarLoading, setRadarLoading]   = useState(false);
   const [feedbackRows, setFeedbackRows]   = useState<PlayerFeedbackRow[]>([]);
   const [feedbackLoading, setFeedbackLoading] = useState(false);

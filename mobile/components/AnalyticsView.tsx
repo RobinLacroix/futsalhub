@@ -12,6 +12,7 @@ import { fmPalette } from './players/fmPalette';
 import { Text, Card, Stat, EmptyState, SkeletonStats, Button } from './ui';
 import { MatchMomentsView } from './MatchMomentsView';
 import { PlayerStatsPanel } from './analytics/PlayerStatsPanel';
+import { PlayerScatter } from './analytics/PlayerScatter';
 import { GoalsByTypeTrendChart } from './analytics/GoalsByTypeTrendChart';
 import { PlayingTimeTrendChart } from './analytics/PlayingTimeTrendChart';
 import { abbrevName, fmtTime, type PlayerStats } from './analytics/playerStats';
@@ -428,6 +429,14 @@ export function AnalyticsView() {
       }),
     [eventsByMatch, matches, filteredMatchIds, allPlayers, clubPlayerIds, avgRatingByPlayer]
   );
+
+  // Un gardien ne se compare pas à un joueur de champ sur ces axes.
+  const fieldPlayerStats = useMemo(() => {
+    const goalkeepers = new Set(
+      allPlayers.filter(p => (p.position ?? '').toLowerCase().startsWith('gardien')).map(p => p.id),
+    );
+    return playerStatsList.filter(p => !goalkeepers.has(p.playerId));
+  }, [allPlayers, playerStatsList]);
 
   const playingTimeEligiblePlayers = useMemo(() => {
     const withTime = new Set(playerStatsList.filter(p => p.totalTimeSeconds > 0).map(p => p.playerId));
@@ -996,6 +1005,13 @@ export function AnalyticsView() {
                         />
                       )}
                     </View>
+                  </>
+                )}
+
+                {fieldPlayerStats.length > 0 && (
+                  <>
+                    <SectionHeader label="Comparer les joueurs" />
+                    <PlayerScatter rows={fieldPlayerStats} />
                   </>
                 )}
 
