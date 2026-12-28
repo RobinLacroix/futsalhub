@@ -64,6 +64,7 @@ import {
   PLAYER_ACTIONS,
   OPPONENT_ACTIONS,
   type RecorderAction,
+  LiveRotations,
 } from './recorder';
 import type { MatchEventType, Player } from '../types';
 import { MomentumChart } from './charts/MomentumChart';
@@ -602,6 +603,13 @@ export default function PhoneMatchRecorder({
             </Card>
 
             <Text variant="caption" tone="secondary" weight="700" style={s.blockLabel}>
+              Rotations
+            </Text>
+            <Card variant="flat" padding="md">
+              <LiveRotations recorder={r} />
+            </Card>
+
+            <Text variant="caption" tone="secondary" weight="700" style={s.blockLabel}>
               Notre équipe
             </Text>
             <View style={s.statGrid}>
@@ -669,6 +677,7 @@ export default function PhoneMatchRecorder({
         pending={shot.pending}
         players={r.convoquedPlayers}
         onType={shot.chooseType}
+        onPasser={shot.choosePasser}
         onPlace={shot.place}
         onClose={shot.dismiss}
       />

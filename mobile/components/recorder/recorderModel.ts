@@ -21,6 +21,7 @@
 import type { MatchEventType, RatingWeights } from '../../types';
 import type { ThemeColors } from '../../lib/design/tokens';
 import type { GoalType } from '../../lib/services/matchEvents';
+import { SPOT_LABELS, type SpotShot } from '../../lib/shotLocation';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 export const HALF_DURATION_SEC = 20 * 60;
@@ -40,6 +41,18 @@ export const GOAL_TYPES: { value: GoalType; label: string; icon: IoniconName }[]
   { value: 'cpa', label: 'CPA', icon: 'flag-outline' },
   { value: 'superiority', label: 'Supériorité', icon: 'people-outline' },
 ];
+
+/** Choix proposés à la saisie d'un but : les phases, plus deux CPA à suivre à part. */
+export const GOAL_CHOICES: ((typeof GOAL_TYPES)[number] & { spot?: SpotShot })[] =
+  GOAL_TYPES.flatMap((g) =>
+    g.value === 'cpa'
+      ? [
+          g,
+          { ...g, label: SPOT_LABELS.penalty, icon: 'locate-outline' as const, spot: 'penalty' as const },
+          { ...g, label: SPOT_LABELS.freeKick, icon: 'hand-left-outline' as const, spot: 'freeKick' as const },
+        ]
+      : [g]
+  );
 
 /**
  * `statKey` est la clé dans `PlayerState.stats`. Les cartons n'en ont pas :

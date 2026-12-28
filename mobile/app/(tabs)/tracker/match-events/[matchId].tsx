@@ -30,7 +30,18 @@ import { correctMatchEvent } from '../../../../lib/services/matchCorrection';
 import { getMatchById } from '../../../../lib/services/matches';
 import { getPlayersByIds } from '../../../../lib/services/players';
 import { editableEvents, parseClock, type EventDraft } from '../../../../lib/matchCorrection';
-import { isOpponentShot, isShot, type ShotMark } from '../../../../lib/shotLocation';
+import {
+  SPOT_KEYS,
+  SPOT_LABELS,
+  isOpponentShot,
+  isSetPiece,
+  isShot,
+  reliableLocation,
+  spotLocation,
+  spotOf,
+  type ShotMark,
+  type SpotShot,
+} from '../../../../lib/shotLocation';
 import { formatSeconds, parseMatchPlayers } from '../../../../utils/matchUtils';
 import type { Match, MatchEvent, MatchEventType, Player } from '../../../../types';
 
@@ -114,8 +125,8 @@ export default function MatchEventsScreen() {
       clock: formatSeconds(e.match_time_seconds),
       player_id: e.player_id ?? null,
       goal_type: e.goal_type ?? null,
-      location_x: e.location_x ?? null,
-      location_y: e.location_y ?? null,
+      location_x: reliableLocation(e)?.x ?? null,
+      location_y: reliableLocation(e)?.y ?? null,
     });
     setTarget(e);
   };
@@ -166,12 +177,17 @@ export default function MatchEventsScreen() {
     ]);
   };
 
+  const spot =
+    form.location_x != null && form.location_y != null
+      ? spotOf({ x: form.location_x, y: form.location_y }, isOpponentShot(type))
+      : null;
   const marks: ShotMark[] =
     form.location_x != null && form.location_y != null
       ? [
           {
             x: form.location_x,
             y: form.location_y,
+            spot,
             kind: isGoal(type) ? 'goal' : type.endsWith('on_target') ? 'on' : 'off',
           },
         ]
@@ -212,7 +228,9 @@ export default function MatchEventsScreen() {
                 {list.map((e) => {
                   const a = actionOf(e.event_type);
                   const phase = GOAL_TYPES.find((g) => g.value === e.goal_type)?.label;
-                  const detail = [nameOf(e.player_id), phase].filter(Boolean).join(' · ');
+                  const loc = isShot(e.event_type) ? reliableLocation(e) : null;
+                  const from = loc && spotOf(loc, isOpponentShot(e.event_type));
+                  const detail = [nameOf(e.player_id), phase, from && SPOT_LABELS[from]].filter(Boolean).join(' · ');
                   return (
                     <Pressable
                       key={e.id}
@@ -235,7 +253,7 @@ export default function MatchEventsScreen() {
                           </Text>
                         ) : null}
                       </View>
-                      {e.location_x != null && (
+                      {reliableLocation(e) && (
                         <Ionicons name="location" size={14} color={c.text.tertiary} />
                       )}
                       <Ionicons name="chevron-forward" size={16} color={c.text.tertiary} />
@@ -294,7 +312,10 @@ export default function MatchEventsScreen() {
         />
 
         {!isTeamAction(type) && (
-          <Field label="Joueur">
+          <Field
+            label="Joueur"
+            hint={type === 'assist' ? 'Mets le même temps que le but pour les relier' : undefined}
+          >
             <ChipGroup
               label="Joueur"
               options={[
@@ -313,7 +334,13 @@ export default function MatchEventsScreen() {
               label="Phase"
               options={GOAL_TYPES.map((g) => ({ value: g.value as string, label: g.label }))}
               value={form.goal_type ?? ''}
-              onChange={(v) => patch({ goal_type: v as Form['goal_type'] })}
+              onChange={(v) =>
+                patch({
+                  goal_type: v as Form['goal_type'],
+                  // Un penalty ou un jet franc est toujours un CPA.
+                  ...(v !== 'cpa' && isSetPiece(spot) ? { location_x: null, location_y: null } : null),
+                })
+              }
             />
           </Field>
         )}
@@ -325,6 +352,19 @@ export default function MatchEventsScreen() {
               opponent={isOpponentShot(type)}
               marks={marks}
               onPick={(l) => patch({ location_x: l.x, location_y: l.y })}
+            />
+            <ChipGroup
+              label="Tir particulier"
+              options={SPOT_KEYS.map((k) => ({ value: k as string, label: SPOT_LABELS[k] }))}
+              value={spot ?? ''}
+              onChange={(v) => {
+                const l = spotLocation(v as SpotShot, isOpponentShot(type));
+                patch({
+                  location_x: l.x,
+                  location_y: l.y,
+                  ...(isGoal(type) && isSetPiece(v as SpotShot) ? { goal_type: 'cpa' as const } : null),
+                });
+              }}
             />
             {marks.length > 0 && (
               <Button

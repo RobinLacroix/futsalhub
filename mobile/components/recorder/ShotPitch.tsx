@@ -10,6 +10,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { Text } from '../ui';
 import {
   PITCH_WIDTH_M,
+  SPOT_LABELS,
   VIEW_DEPTH_M,
   locationToView,
   shotMarks,
@@ -30,6 +31,39 @@ const OFF_TARGET = '#9CA3AF';
 const GOAL_R = 0.42;
 const SHOT_R = 0.32;
 const RING = 0.13;
+
+/** Tracé du terrain, en mètres, but visé en haut. À poser dans un `Svg`. */
+export function PitchLines({
+  line,
+  background,
+  goal,
+  spots = true,
+}: {
+  line: string;
+  background: string;
+  goal: string;
+  /** Points de penalty et des 10 m. */
+  spots?: boolean;
+}) {
+  return (
+    <>
+      <Rect x={0} y={0} width={PITCH_WIDTH_M} height={VIEW_DEPTH_M} fill={background} />
+      <G stroke={line} strokeWidth={0.12} fill="none">
+        <Rect x={0.06} y={0.06} width={PITCH_WIDTH_M - 0.12} height={VIEW_DEPTH_M - 0.12} />
+        <Path d="M 2.5 0 A 6 6 0 0 0 8.5 6 L 11.5 6 A 6 6 0 0 0 17.5 0" />
+        <Line x1={0} y1={20} x2={PITCH_WIDTH_M} y2={20} />
+        <Circle cx={10} cy={20} r={3} />
+      </G>
+      <Line x1={8.5} y1={0.2} x2={11.5} y2={0.2} stroke={goal} strokeWidth={0.45} />
+      {spots && (
+        <>
+          <Circle cx={10} cy={6} r={0.18} fill={line} />
+          <Circle cx={10} cy={10} r={0.18} fill={line} />
+        </>
+      )}
+    </>
+  );
+}
 
 export interface ShotPitchProps {
   width: number;
@@ -53,31 +87,33 @@ export function ShotPitch({
   const bg = backgroundColor ?? theme.colors.bg.sunken;
   const height = (width * VIEW_DEPTH_M) / PITCH_WIDTH_M;
   // Les buts en dernier : un tir voisin ne doit pas les recouvrir.
-  const ordered = [...marks].sort((a, b) => Number(a.kind === 'goal') - Number(b.kind === 'goal'));
+  const ordered = marks
+    .filter((m) => m.spot !== 'ownHalf')
+    .sort((a, b) => Number(a.kind === 'goal') - Number(b.kind === 'goal'));
+  // Penalties et jets francs partent tous du même point : on les aligne côte à
+  // côte, sinon un seul serait visible.
+  const spotCount = { penalty: 0, freeKick: 0 };
+  const shiftOf = (m: ShotMark) => {
+    if (m.spot !== 'penalty' && m.spot !== 'freeKick') return 0;
+    const n = spotCount[m.spot]++;
+    return (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 2.4 * GOAL_R;
+  };
 
   const drawing = (
     <View pointerEvents="none">
       <Svg width={width} height={height} viewBox={`0 0 ${PITCH_WIDTH_M} ${VIEW_DEPTH_M}`}>
-        <Rect x={0} y={0} width={PITCH_WIDTH_M} height={VIEW_DEPTH_M} fill={bg} />
-        <G stroke={line} strokeWidth={0.12} fill="none">
-          <Rect x={0.06} y={0.06} width={PITCH_WIDTH_M - 0.12} height={VIEW_DEPTH_M - 0.12} />
-          <Path d="M 2.5 0 A 6 6 0 0 0 8.5 6 L 11.5 6 A 6 6 0 0 0 17.5 0" />
-          <Line x1={0} y1={20} x2={PITCH_WIDTH_M} y2={20} />
-          <Circle cx={10} cy={20} r={3} />
-        </G>
-        <Line x1={8.5} y1={0.2} x2={11.5} y2={0.2} stroke={theme.colors.accent.default} strokeWidth={0.45} />
-        <Circle cx={10} cy={6} r={0.18} fill={line} />
-        <Circle cx={10} cy={10} r={0.18} fill={line} />
+        <PitchLines line={line} background={bg} goal={theme.colors.accent.default} />
         {ordered.map((m, i) => {
           const { u, v } = locationToView(m, opponent);
           const color = m.kind === 'goal' ? GOAL : m.kind === 'on' ? ON_TARGET : OFF_TARGET;
           const off = m.kind === 'off';
+          const x = u * PITCH_WIDTH_M + shiftOf(m);
           const radius = m.kind === 'goal' ? GOAL_R : SHOT_R;
           return (
             <Circle
               key={i}
               // Un tir au bord reste entier dans le cadre.
-              cx={Math.min(PITCH_WIDTH_M - 0.5, Math.max(0.5, u * PITCH_WIDTH_M))}
+              cx={Math.min(PITCH_WIDTH_M - 0.5, Math.max(0.5, x))}
               cy={Math.min(VIEW_DEPTH_M - 0.5, Math.max(0.5, v * VIEW_DEPTH_M))}
               r={off ? radius - RING / 2 : radius}
               fill={off ? bg : color}
@@ -160,6 +196,9 @@ export function ShotMap({
           { label: 'Tirs concédés', marks: theirs, total: opponentTotal, opponent: true },
         ].map((side) => {
           const shown = kinds.length ? side.marks.filter((m) => kinds.includes(m.kind)) : side.marks;
+          const drawn = shown.filter((m) => m.spot !== 'ownHalf').length;
+          const located = side.marks.filter((m) => m.spot !== 'ownHalf').length;
+          const ownHalf = shown.length - drawn;
           return (
             <View key={side.label} style={styles.side}>
               <Text variant="caption" weight="700" color={text}>
@@ -174,9 +213,14 @@ export function ShotMap({
               />
               <Text variant="caption" color={text}>
                 {kinds.length
-                  ? `${shown.length} affiché${shown.length > 1 ? 's' : ''} sur ${side.marks.length}`
-                  : `${side.marks.length} localisé${side.marks.length > 1 ? 's' : ''} sur ${Math.max(side.total, side.marks.length)}`}
+                  ? `${drawn} affiché${drawn > 1 ? 's' : ''} sur ${located}`
+                  : `${located} localisé${located > 1 ? 's' : ''} sur ${Math.max(side.total, side.marks.length)}`}
               </Text>
+              {ownHalf > 0 && (
+                <Text variant="caption" color={text}>
+                  {`${SPOT_LABELS.ownHalf} : ${ownHalf} tir${ownHalf > 1 ? 's' : ''}`}
+                </Text>
+              )}
             </View>
           );
         })}

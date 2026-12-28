@@ -22,6 +22,10 @@ export interface RotationPlayer {
 export interface RotationChartProps {
   events: LineupEvent[];
   players: RotationPlayer[];
+  /** Mi-temps affichée d'abord, sur téléphone. */
+  initialHalf?: Half;
+  /** Pendant la saisie : aucun changement enregistré veut dire aucun changement. */
+  live?: boolean;
   barColor?: string;
   keeperColor?: string;
   gridColor?: string;
@@ -44,6 +48,8 @@ const sum = (list: Stint[]) => list.reduce((t, x) => t + x.end - x.start, 0);
 export function RotationChart({
   events,
   players,
+  initialHalf = 1,
+  live = false,
   barColor = '#3B82F6',
   keeperColor = '#6B7280',
   gridColor = 'rgba(255,255,255,0.12)',
@@ -52,7 +58,7 @@ export function RotationChart({
   mutedColor = '#9CA3AF',
 }: RotationChartProps) {
   const [width, setWidth] = useState(0);
-  const [selected, setSelected] = useState<Half>(1);
+  const [selected, setSelected] = useState<Half>(initialHalf);
 
   const stints = useMemo(() => ({ 1: buildStints(events, 1), 2: buildStints(events, 2) }), [events]);
   const available = ([1, 2] as const).filter((h) => stints[h].size > 0);
@@ -75,7 +81,7 @@ export function RotationChart({
   const x = (s: number) => (s / duration) * plotW;
   const ticks = Array.from({ length: Math.floor(duration / 600) + 1 }, (_, i) => i * 600);
   const goals = events.filter((e) => e.event_type === 'goal' || e.event_type === 'opponent_goal');
-  const estimated = !events.some((e) => e.event_type === 'substitution');
+  const estimated = !live && !events.some((e) => e.event_type === 'substitution');
 
   return (
     <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>

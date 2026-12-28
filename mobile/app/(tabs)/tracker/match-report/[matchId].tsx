@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { Fragment, useCallback, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -16,8 +16,19 @@ import type { CoachEvaluation, MatchPlayerRating } from '../../../../types';
 import { ShotMap } from '../../../../components/recorder';
 import { MomentumChart } from '../../../../components/charts/MomentumChart';
 import { RotationChart } from '../../../../components/charts/RotationChart';
-import { PowerPlayTable, hasPowerPlay, type InsightColors } from '../../../../components/charts/MatchInsights';
+import {
+  AssistDuosTable,
+  OnOffTable,
+  PowerPlayTable,
+  ShotZonesCard,
+  hasAssistDuos,
+  hasPowerPlay,
+  hasShotZones,
+  type InsightColors,
+} from '../../../../components/charts/MatchInsights';
 import { halfDurationsMinutes } from '../../../../lib/matchMomentum';
+import { setPieceDetail } from '../../../../lib/matchInsights';
+import { reliableLocation } from '../../../../lib/shotLocation';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -53,6 +64,7 @@ interface EventRow {
   players_on_field: string[] | null;
   location_x: number | null;
   location_y: number | null;
+  goal_type: string | null;
   created_at: string;
 }
 
@@ -170,7 +182,16 @@ function HorizontalBar({ label, value, max, color }: { label: string; value: num
   );
 }
 
-function GoalTypeSection({ title, data }: { title: string; data: GoalsByType }) {
+function GoalTypeSection({
+  title,
+  data,
+  cpaDetail,
+}: {
+  title: string;
+  data: GoalsByType;
+  /** Penalties et jets francs parmi les CPA. */
+  cpaDetail: string | null;
+}) {
   const total = Object.values(data).reduce((a, b) => a + b, 0);
   if (total === 0) {
     return (
@@ -186,13 +207,15 @@ function GoalTypeSection({ title, data }: { title: string; data: GoalsByType }) 
       {Object.entries(data)
         .filter(([, v]) => v > 0)
         .map(([key, val]) => (
-          <HorizontalBar
-            key={key}
-            label={`${GOAL_LABELS[key] ?? key}  (${val})`}
-            value={val}
-            max={total}
-            color={GOAL_COLORS[key] ?? AMBER}
-          />
+          <Fragment key={key}>
+            <HorizontalBar
+              label={`${GOAL_LABELS[key] ?? key}  (${val})`}
+              value={val}
+              max={total}
+              color={GOAL_COLORS[key] ?? AMBER}
+            />
+            {key === 'cpa' && cpaDetail && <Text style={styles.muted}>{cpaDetail}</Text>}
+          </Fragment>
         ))}
     </View>
   );
@@ -360,7 +383,7 @@ export default function MatchReportScreen() {
 
     const { data: evts } = await supabase
       .from('match_events')
-      .select('id, event_type, match_time_seconds, half, player_id, players_on_field, location_x, location_y, created_at')
+      .select('id, event_type, match_time_seconds, half, player_id, players_on_field, location_x, location_y, goal_type, created_at')
       .eq('match_id', matchId)
       .order('half').order('match_time_seconds');
 
@@ -521,6 +544,11 @@ export default function MatchReportScreen() {
 
   const timelineW = screenW - 48;
 
+  const shortName = (id: string) => {
+    const p = players.find(x => x.id === id);
+    return p ? `${p.first_name.charAt(0)}. ${p.last_name}` : null;
+  };
+
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content}>
 
@@ -603,7 +631,7 @@ export default function MatchReportScreen() {
         </View>
       )}
 
-      {events.some(e => e.location_x != null) && (
+      {events.some(e => reliableLocation(e)) && (
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>Localisation des tirs</Text>
           <ShotMap
@@ -615,6 +643,13 @@ export default function MatchReportScreen() {
             lineColor="rgba(255,255,255,0.3)"
             backgroundColor="#1A1A1D"
           />
+        </View>
+      )}
+
+      {hasShotZones(matchEvents) && (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Efficacité par zone de tir</Text>
+          <ShotZonesCard matches={matchEvents} colors={INSIGHT_COLORS} />
         </View>
       )}
 
@@ -651,6 +686,13 @@ export default function MatchReportScreen() {
         </View>
       )}
 
+      {events.some(e => (e.players_on_field?.length ?? 0) > 0) && (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Avec / sans le joueur</Text>
+          <OnOffTable matches={matchEvents} colors={INSIGHT_COLORS} nameOf={shortName} />
+        </View>
+      )}
+
       {hasPowerPlay(matchEvents) && (
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>Jeu à 5</Text>
@@ -658,14 +700,23 @@ export default function MatchReportScreen() {
         </View>
       )}
 
+      {hasAssistDuos(matchEvents) && (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Duos passeur → buteur</Text>
+          <AssistDuosTable matches={matchEvents} colors={INSIGHT_COLORS} nameOf={shortName} />
+        </View>
+      )}
+
       {/* Goals by type */}
       <GoalTypeSection
         title={`Nos buts par type (${match.score_team})`}
         data={gbt}
+        cpaDetail={setPieceDetail(matchEvents, false, gbt.cpa ?? 0)}
       />
       <GoalTypeSection
         title={`Buts concédés par type (${match.score_opponent})`}
         data={cbt}
+        cpaDetail={setPieceDetail(matchEvents, true, cbt.cpa ?? 0)}
       />
 
       {/* Timeline */}

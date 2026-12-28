@@ -63,6 +63,7 @@ export { ModeSwitch } from './ModeSwitch';
 export { ExpulsionBanner } from './ExpulsionBanner';
 export { PowerPlayBanner, askPowerPlay } from './PowerPlay';
 export { StatsTable, ScrollableStatsTable } from './StatsTable';
+export { LiveRotations } from './LiveRotations';
 export { MatchStatsPanel } from './MatchStatsPanel';
 export type { MatchStatsPanelProps, TeamStatsShape } from './MatchStatsPanel';
 export { MatchPicker } from './MatchPicker';

@@ -61,6 +61,7 @@ import {
   ScoreSheet,
   StatsTable,
   MatchStatsPanel,
+  LiveRotations,
   TABLET_STAT_KEYS,
   isGoalkeeper,
   playerShortName,
@@ -640,6 +641,13 @@ export default function TabletMatchRecorder({
             />
           </Card>
 
+          <Card variant="flat" padding="md">
+            <Text variant="headline" style={s.tableTitle}>
+              Rotations
+            </Text>
+            <LiveRotations recorder={r} />
+          </Card>
+
           <MatchStatsPanel
             teamStats={r.teamStats}
             opponentShotsTotal={r.opponentShotsTotal}
@@ -668,6 +676,7 @@ export default function TabletMatchRecorder({
         pending={shot.pending}
         players={r.convoquedPlayers}
         onType={shot.chooseType}
+        onPasser={shot.choosePasser}
         onPlace={shot.place}
         onClose={shot.dismiss}
       />

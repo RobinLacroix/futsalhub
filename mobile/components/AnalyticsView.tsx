@@ -17,6 +17,7 @@ import { PlayingTimeTrendChart } from './analytics/PlayingTimeTrendChart';
 import { abbrevName, fmtTime, type PlayerStats } from './analytics/playerStats';
 import { useMatchAnalytics } from './analytics/MatchAnalyticsContext';
 import { buildPlayerStats, totalShots } from './analytics/aggregate';
+import { setPieceDetail } from '../lib/matchInsights';
 import { SeasonInsight } from './analytics/SeasonInsights';
 import { useIsTablet } from '../hooks/useIsTablet';
 import { PlayerIdentity } from './players/PlayerIdentity';
@@ -538,8 +539,14 @@ export function AnalyticsView() {
   );
 
   const insightProps = useMemo(
-    () => ({ matches: [...filteredMatchIds].map(id => eventsByMatch[id] ?? []) }),
-    [filteredMatchIds, eventsByMatch],
+    () => ({
+      matches: [...filteredMatchIds].map(id => eventsByMatch[id] ?? []),
+      nameOf: (id: string) => {
+        const p = playerByIdForRanking.get(id);
+        return p ? abbrevName(`${p.first_name} ${p.last_name}`) : null;
+      },
+    }),
+    [filteredMatchIds, eventsByMatch, playerByIdForRanking],
   );
 
   // ─── Empty states ──────────────────────────────────────────────────────────
@@ -788,8 +795,8 @@ export function AnalyticsView() {
                     <View style={s.goalsTypeBlock}>
                       {(
                         [
-                          { title: 'Buts marqués',   ramp: c.positive, pick: (g: typeof goalsByType[number]) => g.scored },
-                          { title: 'Buts encaissés', ramp: c.negative, pick: (g: typeof goalsByType[number]) => g.conceded },
+                          { title: 'Buts marqués',   opponent: false, ramp: c.positive, pick: (g: typeof goalsByType[number]) => g.scored },
+                          { title: 'Buts encaissés', opponent: true,  ramp: c.negative, pick: (g: typeof goalsByType[number]) => g.conceded },
                         ] as const
                       ).map(block => (
                         <Card key={block.title} style={s.goalsTypeCard}>
@@ -798,6 +805,10 @@ export function AnalyticsView() {
                           </Text>
                           {goalsByType.map(g => {
                             const value = block.pick(g);
+                            const detail =
+                              g.key === 'cpa'
+                                ? setPieceDetail(insightProps.matches, block.opponent, value)
+                                : null;
                             return (
                               <View
                                 key={g.key}
@@ -823,6 +834,11 @@ export function AnalyticsView() {
                                     ]}
                                   />
                                 </View>
+                                {detail && (
+                                  <Text variant="caption" tone="secondary" numeric>
+                                    {detail}
+                                  </Text>
+                                )}
                               </View>
                             );
                           })}
@@ -845,6 +861,9 @@ export function AnalyticsView() {
                   eventsByMatch={eventsByMatch}
                   filteredMatchIds={filteredMatchIds}
                 />
+
+                <SectionHeader label="Efficacité par zone de tir" />
+                <SeasonInsight kind="zones" {...insightProps} />
 
                 <SectionHeader label="Jeu à 5" />
                 <SeasonInsight kind="powerPlay" {...insightProps} />
@@ -968,6 +987,12 @@ export function AnalyticsView() {
                       : 'Aucun match enregistré avec le Tracker.'
                   }
                 />
+
+                <SectionHeader label="Avec / sans le joueur" />
+                <SeasonInsight kind="onOff" {...insightProps} />
+
+                <SectionHeader label="Duos passeur → buteur" />
+                <SeasonInsight kind="duos" {...insightProps} />
 
                 <SectionHeader label="Temps de jeu" />
                 {playingTimeEligiblePlayers.length === 0 ? (
