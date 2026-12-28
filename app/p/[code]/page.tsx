@@ -420,13 +420,14 @@ export default async function PublicProcedurePage({
 export async function generateMetadata({
   params,
 }: {
-  params: { code: string };
+  params: Promise<{ code: string }>;
 }) {
+  const { code } = await params;
   const supabase = getSupabase();
   const { data } = await supabase
     .from('training_procedures')
     .select('title, objectives, bloc')
-    .eq('share_code', params.code)
+    .eq('share_code', code)
     .single();
 
   if (!data) {

@@ -1087,7 +1087,7 @@ const menuItemStyle: React.CSSProperties = {
 
 // ─── ContentCard ─────────────────────────────────────────────────────────────
 
-export function ContentCard({ item, folders, onDelete, canDelete = false, onEdit, canEdit = false }: {
+function ContentCard({ item, folders, onDelete, canDelete = false, onEdit, canEdit = false }: {
   item: SharedContent; folders?: SharedFolder[];
   onDelete?: (item: SharedContent) => void; canDelete?: boolean;
   onEdit?: (item: SharedContent) => void; canEdit?: boolean;
