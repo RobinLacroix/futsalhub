@@ -4,6 +4,8 @@ import { Suspense, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { pageDeRetour } from '@/lib/auth/redirect';
+import { resterConnecte } from '@/lib/auth/sessionStorage';
 
 const AMBER = '#FFB020';
 const CARD_BG = 'rgba(255,255,255,0.04)';
@@ -48,22 +50,17 @@ function SignInForm() {
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirect = searchParams.get('redirect') || '/webapp';
+  const redirect = pageDeRetour(searchParams.get('redirect'));
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError(null);
     try {
+      resterConnecte(rememberMe);
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw error;
-      if (!rememberMe) {
-        // Remove persisted session from localStorage so it won't restore after browser close
-        Object.keys(localStorage)
-          .filter(k => k.startsWith('sb-'))
-          .forEach(k => localStorage.removeItem(k));
-      }
-      if (data.user) router.push(redirect.startsWith('/') ? redirect : `/${redirect}`);
+      if (data.user) router.push(redirect);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur de connexion');
     } finally {

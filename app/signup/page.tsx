@@ -3,6 +3,7 @@
 import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { pageDeRetour } from '@/lib/auth/redirect';
 import { supabase } from '@/lib/supabaseClient';
 
 const AMBER = '#FFB020';
@@ -43,7 +44,7 @@ function Field({ id, label, type = 'text', name, value, onChange, required = fal
 function SignUpForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirect = searchParams.get('redirect') || '/webapp';
+  const redirect = pageDeRetour(searchParams.get('redirect'));
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -81,7 +82,7 @@ function SignUpForm() {
       if (authData.user) {
         if (authData.session) {
           setSuccess('Inscription réussie ! Redirection…');
-          setTimeout(() => router.push(redirect.startsWith('/') ? redirect : `/${redirect}`), 2000);
+          setTimeout(() => router.push(redirect), 2000);
         } else {
           setSuccess('Compte créé. Vérifiez votre boîte mail et cliquez sur le lien de confirmation, puis connectez-vous.');
         }

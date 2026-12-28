@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabaseClient';
 import { ActiveTeamProvider } from './contexts/ActiveTeamContext';
 import { ActiveSeasonProvider, useActiveSeasonContext } from './contexts/ActiveSeasonContext';
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
+import { SessionGuard } from './components/SessionGuard';
 import { usePlayerProfile } from './hooks/usePlayerProfile';
 import { useActiveTeam } from './hooks/useActiveTeam';
 import {
@@ -500,6 +501,7 @@ function WebAppShell({ children }: { children: React.ReactNode }) {
       <ActiveSeasonProvider>
       <div className="min-h-screen min-h-[100dvh]" style={{ backgroundColor: fm.pageBg, color: fm.text }}>
 
+        <SessionGuard />
         <Sidebar
           collapsed={collapsed}
           mobileOpen={mobileOpen}
