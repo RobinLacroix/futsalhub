@@ -16,6 +16,7 @@ import {
   deletePostComment,
 } from '../../lib/services/teamFeed';
 import type { TeamFeedPost, TeamFeedComment } from '../../types';
+import { PlayerLink } from '../players/PlayerLink';
 
 const relativeDate = (iso: string) =>
   formatDistanceToNowStrict(new Date(iso), { addSuffix: true, locale: fr });
@@ -156,7 +157,9 @@ export function PostDetail({
             {post.tags.length > 0 ? (
               <View style={s.tagRow}>
                 {post.tags.map((t) => (
-                  <Badge key={t.player_id} label={`${t.first_name} ${t.last_name}`} tone="accent" size="sm" />
+                  <PlayerLink key={t.player_id} playerId={t.player_id} name={`${t.first_name} ${t.last_name}`}>
+                    <Badge label={`${t.first_name} ${t.last_name}`} tone="accent" size="sm" />
+                  </PlayerLink>
                 ))}
               </View>
             ) : null}

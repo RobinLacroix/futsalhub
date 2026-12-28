@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { format, differenceInDays, parseISO, isAfter } from 'date-fns';
 import { fr } from 'date-fns/locale';
+import { PlayerLink } from './components/PlayerLink';
 
 // ─── Design tokens (FM light) ─────────────────────────────────────────────────
 const C = {
@@ -624,9 +625,10 @@ export default function WebApp() {
                 pos.toLowerCase().startsWith('att') || pos.toLowerCase().startsWith('ail') ? '#F97316' :
                 C.green;
               return (
-                <button
+                <PlayerLink
                   key={p.id}
-                  onClick={() => router.push(`/webapp/manager/squad/${p.id}`)}
+                  playerId={p.id}
+                  block
                   className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors hover:opacity-80"
                   style={{
                     backgroundColor: posColor + '12',
@@ -636,7 +638,7 @@ export default function WebApp() {
                 >
                   <div className="w-2 h-2 rounded-full" style={{ backgroundColor: posColor }} />
                   {p.first_name[0]}. {p.last_name}
-                </button>
+                </PlayerLink>
               );
             })}
             {players.length > 18 && (

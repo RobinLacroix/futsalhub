@@ -30,6 +30,7 @@ import {
   urgency,
   type CycleFilter,
 } from '../../../lib/developmentCycle';
+import { usePlayerRouteBase } from '../../../components/players/PlayerLink';
 
 const FILTERS: { value: CycleFilter; label: string }[] = [
   { value: 'all', label: 'Tous' },
@@ -40,6 +41,7 @@ const FILTERS: { value: CycleFilter; label: string }[] = [
 
 export default function CycleScreen() {
   const router = useRouter();
+  const base = usePlayerRouteBase();
   const { theme } = useTheme();
   const { activeTeamId, teams, canEditTeam, canEditActiveTeam } = useActiveTeam();
   const { activeSeason } = useActiveSeason();
@@ -161,7 +163,7 @@ export default function CycleScreen() {
                   variant="raised"
                   padding="md"
                   accessibilityLabel={`${name}, ${status}`}
-                  onPress={() => router.push({ pathname: '/(tabs)/squad/plan', params: { playerId: r.player_id, cycleId: cycle.id, name } })}
+                  onPress={() => router.push({ pathname: `${base}/plan`, params: { playerId: r.player_id, cycleId: cycle.id, name } })}
                   style={{ gap: theme.space.xs }}
                 >
                   <Text variant="headline">{name}</Text>

@@ -28,6 +28,7 @@ import {
   type PlayerTestSeries,
 } from '@/lib/physicalTests';
 import { T } from '../theme';
+import { PlayerLink } from '../../../components/PlayerLink';
 
 const MAX_POINTS = 8;
 
@@ -40,11 +41,12 @@ const fmtLong = (iso: string) =>
 export interface TestHistoryModalProps {
   open: boolean;
   onClose: () => void;
+  playerId?: string;
   playerName: string;
   series: PlayerTestSeries | null;
 }
 
-export default function TestHistoryModal({ open, onClose, playerName, series }: TestHistoryModalProps) {
+export default function TestHistoryModal({ open, onClose, playerId, playerName, series }: TestHistoryModalProps) {
   if (!open) return null;
 
   return (
@@ -55,7 +57,7 @@ export default function TestHistoryModal({ open, onClose, playerName, series }: 
       >
         <div className="mb-4 flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold text-gray-900">{playerName}</h2>
+            <h2 className="text-lg font-semibold text-gray-900"><PlayerLink playerId={playerId}>{playerName}</PlayerLink></h2>
             {series && <p className="text-sm text-gray-500">{series.type.label}</p>}
           </div>
           <button

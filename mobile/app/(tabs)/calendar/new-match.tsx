@@ -43,6 +43,7 @@ import {
   type LocationOption,
   type CompetitionOption,
 } from '../../../lib/matchOptions';
+import { PlayerLink } from '../../../components/players/PlayerLink';
 
 interface PlayerLine {
   goals: number;
@@ -421,13 +422,15 @@ export default function NewMatchScreen() {
                         },
                       ]}
                     >
-                      <PlayerIdentity
-                        firstName={p.first_name}
-                        lastName={p.last_name}
-                        number={p.number}
-                        highlighted={isConv}
-                        muted={!isConv}
-                      />
+                      <PlayerLink playerId={p.id} name={`${p.first_name} ${p.last_name}`} style={styles.flex}>
+                        <PlayerIdentity
+                          firstName={p.first_name}
+                          lastName={p.last_name}
+                          number={p.number}
+                          highlighted={isConv}
+                          muted={!isConv}
+                        />
+                      </PlayerLink>
                       <Switch
                         value={isConv}
                         onValueChange={() => toggleConvoqued(p.id)}
@@ -461,9 +464,11 @@ export default function NewMatchScreen() {
               return (
                 <Card key={playerId} variant="flat" padding="sm" style={styles.invitedCard}>
                   <View style={styles.invitedHeader}>
-                    <Text variant="body" weight="600" numberOfLines={1} style={styles.flex}>
-                      {name}
-                    </Text>
+                    <PlayerLink playerId={clubPlayersWithTeams.some((x) => x.player.id === playerId) ? playerId : null} name={name} style={styles.flex}>
+                      <Text variant="body" weight="600" numberOfLines={1}>
+                        {name}
+                      </Text>
+                    </PlayerLink>
                     <Button
                       label="Retirer"
                       variant="ghost"

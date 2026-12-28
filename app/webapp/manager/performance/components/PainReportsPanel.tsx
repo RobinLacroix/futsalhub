@@ -17,10 +17,10 @@ import { zoneLabel } from '@/lib/painMap';
 import { SIDE_LABELS } from '@/lib/availability';
 import type { ClubPainReportGroup } from '@/types';
 import { T, INTENSITY_RAMP } from '../theme';
+import { PlayerLink } from '../../../components/PlayerLink';
 
 interface PainReportsPanelProps {
   reports: ClubPainReportGroup[];
-  onOpenPlayer: (playerId: string) => void;
 }
 
 /** 'questionnaire' recouvre fin de séance ET fin de match : `match_id` tranche. */
@@ -42,7 +42,7 @@ const fmtDateTime = (iso: string) =>
     minute: '2-digit',
   });
 
-export default function PainReportsPanel({ reports, onOpenPlayer }: PainReportsPanelProps) {
+export default function PainReportsPanel({ reports }: PainReportsPanelProps) {
   return (
     <section
       className="rounded-lg border p-4"
@@ -65,9 +65,9 @@ export default function PainReportsPanel({ reports, onOpenPlayer }: PainReportsP
         <ul className="divide-y" style={{ borderColor: T.border }}>
           {reports.map((report) => (
             <li key={report.report_group}>
-              <button
-                type="button"
-                onClick={() => onOpenPlayer(report.player_id)}
+              <PlayerLink
+                playerId={report.player_id}
+                block
                 className="flex w-full items-start gap-3 py-3 text-left"
               >
                 <div className="min-w-0 flex-1">
@@ -100,7 +100,7 @@ export default function PainReportsPanel({ reports, onOpenPlayer }: PainReportsP
                 >
                   {report.max_intensity} / 10
                 </span>
-              </button>
+              </PlayerLink>
             </li>
           ))}
         </ul>

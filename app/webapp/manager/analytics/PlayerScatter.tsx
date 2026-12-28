@@ -12,6 +12,7 @@ import type { PlayerStats } from './playerStats';
 import {
   AXES, LABEL_SIZE, PRESETS, axisLabel, dotRadius, fmtAxis, layoutScatter, scatterSummary, type AxisKey,
 } from './scatter';
+import { PlayerLink } from '../../components/PlayerLink';
 
 const HEIGHT = 380;
 
@@ -130,7 +131,7 @@ export function PlayerScatter({ rows }: { rows: PlayerStats[] }) {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: theme.space.md, borderRadius: theme.radius.sm, backgroundColor: c.bg.sunken }}>
               {selected.players.map((p) => (
                 <Text key={p.id} variant="callout">
-                  <strong>{p.name}</strong> · {axisLabel(y, normalized)} : {fmtAxis(p.y, y, normalized)} · {axisLabel(x, normalized)} : {fmtAxis(p.x, x, normalized)}
+                  <PlayerLink playerId={p.id} className="underline"><strong>{p.name}</strong></PlayerLink> · {axisLabel(y, normalized)} : {fmtAxis(p.y, y, normalized)} · {axisLabel(x, normalized)} : {fmtAxis(p.x, x, normalized)}
                 </Text>
               ))}
             </div>

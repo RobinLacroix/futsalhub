@@ -27,6 +27,7 @@ import { PlayerIdentity } from './players/PlayerIdentity';
 import { PlayerPickerSheet } from './performance/PlayerPickerSheet';
 import { buildLineupSegments } from '../lib/matchRotations';
 import type { MatchEvent, Player } from '../types';
+import { PlayerLink } from './players/PlayerLink';
 
 /**
  * Couleur d'une note /10. Le barème d'origine inventait cinq seuils et cinq
@@ -961,7 +962,7 @@ export function AnalyticsView() {
                         <TopList
                           title="Meilleures notes" icon="star" color={series[0]}
                           items={tops.ratings.map(p => ({
-                            name: abbrevName(p.playerName),
+                            playerId: p.playerId, name: abbrevName(p.playerName),
                             value: (p.avgRating as number).toFixed(1),
                             valueColor: ratingColor(theme, p.avgRating as number),
                           }))}
@@ -969,22 +970,22 @@ export function AnalyticsView() {
                       )}
                       <TopList
                         title="Buteurs" icon="football" color={series[1]}
-                        items={tops.scorers.map(p => ({ name: abbrevName(p.playerName), value: String(p.goals) }))}
+                        items={tops.scorers.map(p => ({ playerId: p.playerId, name: abbrevName(p.playerName), value: String(p.goals) }))}
                       />
                       {tops.assists.length > 0 && (
                         <TopList
                           title="Passes déc." icon="share-social" color={series[2]}
-                          items={tops.assists.map(p => ({ name: abbrevName(p.playerName), value: String(p.assist) }))}
+                          items={tops.assists.map(p => ({ playerId: p.playerId, name: abbrevName(p.playerName), value: String(p.assist) }))}
                         />
                       )}
                       <TopList
                         title="Récupérations" icon="refresh" color={series[3]}
-                        items={tops.recoveries.map(p => ({ name: abbrevName(p.playerName), value: String(p.recovery) }))}
+                        items={tops.recoveries.map(p => ({ playerId: p.playerId, name: abbrevName(p.playerName), value: String(p.recovery) }))}
                       />
                       <TopList
                         title="+/- Buts" icon="trending-up" color={series[4]}
                         items={tops.plusMinus.map(p => ({
-                          name: abbrevName(p.playerName),
+                          playerId: p.playerId, name: abbrevName(p.playerName),
                           value: p.plusMinusGoals > 0 ? `+${p.plusMinusGoals}` : String(p.plusMinusGoals),
                         }))}
                       />
@@ -992,7 +993,7 @@ export function AnalyticsView() {
                         <TopList
                           title="Efficacité au tir" icon="locate" color={series[5]}
                           items={tops.shooterEff.map(p => ({
-                            name: abbrevName(p.playerName),
+                            playerId: p.playerId, name: abbrevName(p.playerName),
                             value: `${p.shotEff}%`,
                             sub: `${p.goals}B/${p.totalShotsAll}T`,
                             valueColor:
@@ -1246,7 +1247,7 @@ function TopList({
   title: string;
   icon: keyof typeof Ionicons.glyphMap;
   color: string;
-  items: { name: string; value: string; sub?: string; valueColor?: string }[];
+  items: { playerId: string; name: string; value: string; sub?: string; valueColor?: string }[];
 }) {
   const s = useStyles();
   const { theme } = useTheme();
@@ -1273,9 +1274,11 @@ function TopList({
             <Text variant="caption" weight="700" tone={rankTone(i)} style={s.topRank} numeric>
               {i + 1}
             </Text>
-            <Text variant="callout" style={s.topName} numberOfLines={1}>
-              {item.name}
-            </Text>
+            <PlayerLink playerId={item.playerId} name={item.name} style={s.topName}>
+              <Text variant="callout" numberOfLines={1}>
+                {item.name}
+              </Text>
+            </PlayerLink>
             {item.sub ? (
               <Text variant="caption" tone="tertiary" numberOfLines={1}>
                 {item.sub}
@@ -1473,9 +1476,17 @@ function ComboRankingTable({
                 </Text>
                 <View style={s.crNameCol}>
                   {combo.playerIds.map(pid => (
-                    <Text key={pid} variant="caption" numberOfLines={1}>
-                      {getName(pid)}
-                    </Text>
+                    <PlayerLink
+                      key={pid}
+                      playerId={playerById.has(pid) ? pid : null}
+                      name={getName(pid)}
+                      dense
+                      style={s.crName}
+                    >
+                      <Text variant="caption" numberOfLines={1}>
+                        {getName(pid)}
+                      </Text>
+                    </PlayerLink>
                   ))}
                 </View>
                 <Text
@@ -1758,7 +1769,8 @@ const useStyles = makeStyles((t) => ({
     borderBottomWidth: 1,
   },
   crRank: { width: 16, textAlign: 'center', paddingTop: 2, marginRight: t.space.xs },
-  crNameCol: { flex: 2, paddingRight: t.space.xs, gap: 1 },
+  crNameCol: { flex: 2, paddingRight: t.space.xs },
+  crName: { minHeight: 32, justifyContent: 'center' },
   crCell: { flex: 1, textAlign: 'center', paddingTop: 2 },
   crLegend: { padding: t.space.sm, paddingHorizontal: t.space.md, borderTopWidth: 1 },
 }));

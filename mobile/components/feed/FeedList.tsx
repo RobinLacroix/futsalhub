@@ -10,6 +10,7 @@ import { getTeamFeed } from '../../lib/services/teamFeed';
 import { postTypeEmoji, linkButtonLabel } from './postType';
 import { openFeedLink, type FeedViewer } from './openFeedLink';
 import type { TeamFeedPost } from '../../types';
+import { PlayerLink } from '../players/PlayerLink';
 
 const relativePostDate = (iso: string) =>
   formatDistanceToNowStrict(new Date(iso), { addSuffix: true, locale: fr });
@@ -122,7 +123,9 @@ export function FeedList({
               {item.tags.length > 0 ? (
                 <View style={s.tagRow}>
                   {item.tags.map((t) => (
-                    <Badge key={t.player_id} label={`${t.first_name} ${t.last_name}`} tone="accent" size="sm" />
+                    <PlayerLink key={t.player_id} playerId={t.player_id} name={`${t.first_name} ${t.last_name}`}>
+                      <Badge label={`${t.first_name} ${t.last_name}`} tone="accent" size="sm" />
+                    </PlayerLink>
                   ))}
                 </View>
               ) : null}

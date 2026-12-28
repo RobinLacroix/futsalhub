@@ -57,6 +57,7 @@ import {
 import { InvitePlayersSheet } from '../../../../components/match/InvitePlayersSheet';
 import { DateTimeField, hasNativePicker } from '../../../../components/match/DateTimeField';
 import type { Match, MatchPlayer, Player, GoalsByTypeRecord } from '../../../../types';
+import { PlayerLink } from '../../../../components/players/PlayerLink';
 
 // ─── Modèle local ─────────────────────────────────────────────────────────────
 
@@ -810,7 +811,7 @@ export default function MatchDetailScreen() {
                   return (
                     <Card key={p.id} variant="flat" padding="sm" style={styles.playerCard}>
                       <View style={styles.playerHeader}>
-                        <View style={styles.playerIdentity}>
+                        <PlayerLink playerId={p.id} name={name} style={styles.playerIdentity}>
                           {p.number != null && (
                             <View
                               style={[
@@ -837,7 +838,7 @@ export default function MatchDetailScreen() {
                           >
                             {name}
                           </Text>
-                        </View>
+                        </PlayerLink>
                         <Switch
                           value={isConv}
                           onValueChange={() => toggleConvoqued(p.id)}
@@ -888,9 +889,11 @@ export default function MatchDetailScreen() {
                   return (
                     <Card key={playerId} variant="flat" padding="sm" style={styles.playerCard}>
                       <View style={styles.playerHeader}>
-                        <Text variant="body" weight="600" numberOfLines={1} style={styles.flex}>
-                          {name}
-                        </Text>
+                        <PlayerLink playerId={clubPlayersWithTeams.some((x) => x.player.id === playerId) ? playerId : null} name={name} style={styles.flex}>
+                          <Text variant="body" weight="600" numberOfLines={1}>
+                            {name}
+                          </Text>
+                        </PlayerLink>
                         <Button
                           label="Retirer"
                           variant="ghost"
@@ -994,9 +997,15 @@ export default function MatchDetailScreen() {
                         ) : (
                           <View style={[styles.numberBadge, styles.numberPlaceholder]} />
                         )}
-                        <Text variant="body" numberOfLines={1} style={styles.flex}>
-                          {name}
-                        </Text>
+                        <PlayerLink
+                          playerId={p || clubPlayersWithTeams.some((x) => x.player.id === id) ? id : null}
+                          name={name}
+                          style={styles.flex}
+                        >
+                          <Text variant="body" numberOfLines={1}>
+                            {name}
+                          </Text>
+                        </PlayerLink>
                         {invitedSet.has(id) && <Badge label="Invité" size="sm" />}
                         {goals > 0 && (
                           <View style={styles.goalTag}>

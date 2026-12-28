@@ -34,6 +34,7 @@ import {
   Lock,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
+import { PlayerLink } from '../../../components/PlayerLink'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -669,7 +670,7 @@ export default function MatchReportPage() {
                 {playerStats.map((p, i) => (
                   <tr key={p.id} className={i % 2 === 0 ? '' : 'bg-white/60'}>
                     <td className="py-2 text-gray-400 font-mono text-xs">{p.number}</td>
-                    <td className="py-2 font-semibold text-gray-800">{p.name}</td>
+                    <td className="py-2 font-semibold text-gray-800"><PlayerLink playerId={p.id}>{p.name}</PlayerLink></td>
                     <td className="py-2 text-center text-gray-600 tabular-nums">
                       {p.timePlayed > 0 ? `${Math.floor(p.timePlayed / 60)}'` : '—'}
                     </td>
@@ -732,7 +733,7 @@ export default function MatchReportPage() {
                 {coachNoteRows.map((p, i) => (
                   <tr key={p.id} className={i % 2 === 0 ? '' : 'bg-white/60'}>
                     <td className="py-2 text-gray-400 font-mono text-xs w-10">{p.number}</td>
-                    <td className="py-2 font-semibold text-gray-800">{p.name}</td>
+                    <td className="py-2 font-semibold text-gray-800"><PlayerLink playerId={p.id}>{p.name}</PlayerLink></td>
                     <td className="py-2 text-right w-24">
                       <CoachNoteCell
                         value={coachNotes[p.id] ?? null}

@@ -3,10 +3,10 @@
 import { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
+import { PlayerBackLink } from '../../../components/PlayerLink';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import {
-  ArrowLeft,
   User,
   Activity,
   Footprints,
@@ -419,9 +419,7 @@ export default function PlayerProfilePage() {
   if (!activeTeam) {
     return (
       <div className="p-8" style={{ background: T.pageBg }}>
-        <Link href="/webapp/manager/squad" className="inline-flex items-center gap-2 mb-4" style={{ color: T.accent }}>
-          <ArrowLeft className="h-4 w-4" />Retour à l&apos;effectif
-        </Link>
+        <PlayerBackLink className="inline-flex items-center gap-2 mb-4" style={{ color: T.accent }} />
         <div className="rounded-lg p-6 text-center" style={{ background: '#FFFBEB', border: '1px solid #FDE68A' }}>
           <p className="font-medium" style={{ color: '#92400E' }}>Veuillez sélectionner une équipe pour voir le profil du joueur.</p>
         </div>
@@ -432,9 +430,7 @@ export default function PlayerProfilePage() {
   if (error || !player) {
     return (
       <div className="p-8" style={{ background: T.pageBg }}>
-        <Link href="/webapp/manager/squad" className="inline-flex items-center gap-2 mb-4" style={{ color: T.accent }}>
-          <ArrowLeft className="h-4 w-4" />Retour à l&apos;effectif
-        </Link>
+        <PlayerBackLink className="inline-flex items-center gap-2 mb-4" style={{ color: T.accent }} />
         <div className="rounded-lg p-6 text-center" style={{ background: '#FEF2F2', border: '1px solid #FECACA' }}>
           <p className="font-medium" style={{ color: '#991B1B' }}>{error || 'Joueur introuvable'}</p>
         </div>
@@ -477,14 +473,7 @@ export default function PlayerProfilePage() {
     <div className="p-0 w-full" style={{ background: T.pageBg }}>
 
       {/* Back link */}
-      <Link
-        href="/webapp/manager/squad"
-        className="inline-flex items-center gap-2 mb-6 text-sm font-medium"
-        style={{ color: T.accent }}
-      >
-        <ArrowLeft className="h-4 w-4" />
-        Retour à l&apos;effectif
-      </Link>
+      <PlayerBackLink className="inline-flex items-center gap-2 mb-6 text-sm font-medium" style={{ color: T.accent }} />
       <Link
         href={`/webapp/manager/squad/${player.id}/plan`}
         className="ml-6 inline-flex items-center gap-2 mb-6 text-sm font-medium"

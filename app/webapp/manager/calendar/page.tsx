@@ -57,6 +57,7 @@ import { TrainingFeedbackResponsesModal } from './TrainingFeedbackResponsesModal
 import { OtherTeamPlayersModal } from './OtherTeamPlayersModal';
 import { TONE_COLORS } from '../performance/theme';
 import { useAvailability } from '../../hooks/useAvailability';
+import { PlayerLink } from '../../components/PlayerLink';
 import { needsConvocationWarning } from '@/lib/availability';
 import { lateDelayLabel } from '@/types';
 
@@ -391,7 +392,7 @@ export default function CalendarPage() {
 
   // État pour la pagination du formulaire d'entraînement
   const [trainingFormPage, setTrainingFormPage] = useState(1);
-  const [feedbackLinks, setFeedbackLinks] = useState<{ player_name: string; url: string }[]>([]);
+  const [feedbackLinks, setFeedbackLinks] = useState<{ player_id: string; player_name: string; url: string }[]>([]);
   const [feedbackLinksLoading, setFeedbackLinksLoading] = useState(false);
   // Joueurs d'autres équipes (convocations exceptionnelles)
   const [clubPlayersWithTeams, setClubPlayersWithTeams] = useState<{ player: Player; teamIds: string[]; teamNames: string[] }[]>([]);
@@ -452,7 +453,7 @@ export default function CalendarPage() {
     setFeedbackLinksLoading(true);
     getFeedbackLinksForTraining(editingEvent.id)
       .then(links => {
-        if (!cancelled) setFeedbackLinks(links.map(l => ({ player_name: l.player_name, url: l.url })));
+        if (!cancelled) setFeedbackLinks(links.map(l => ({ player_id: l.player_id, player_name: l.player_name, url: l.url })));
       })
       .catch(() => { if (!cancelled) setFeedbackLinks([]); })
       .finally(() => { if (!cancelled) setFeedbackLinksLoading(false); });
@@ -551,7 +552,7 @@ export default function CalendarPage() {
     setFeedbackLinksLoading(true);
     try {
       const links = await getFeedbackLinksForTraining(editingEvent.id);
-      setFeedbackLinks(links.map(l => ({ player_name: l.player_name, url: l.url })));
+      setFeedbackLinks(links.map(l => ({ player_id: l.player_id, player_name: l.player_name, url: l.url })));
     } catch {
       setFeedbackLinks([]);
     } finally {
@@ -2345,9 +2346,9 @@ export default function CalendarPage() {
                                   />
                                 )}
                               />
-                              <span className="text-sm text-gray-900">
+                              <PlayerLink playerId={player.id} newTab className="text-sm text-gray-900">
                                 {player.first_name} {player.last_name}
-                              </span>
+                              </PlayerLink>
                             </div>
 
                             {/* Buts marqués */}
@@ -2493,7 +2494,7 @@ export default function CalendarPage() {
                                     />
                                   )}
                                 />
-                                <span className="text-sm text-gray-900">{getPlayerDisplayName(playerId)}</span>
+                                <PlayerLink playerId={clubPlayersWithTeams.some(({ player }) => player.id === playerId) ? playerId : null} newTab className="text-sm text-gray-900">{getPlayerDisplayName(playerId)}</PlayerLink>
                               </div>
                               <div className="sm:col-span-2">
                                 <Controller
@@ -2799,7 +2800,7 @@ export default function CalendarPage() {
                       <ul className="space-y-2">
                         {feedbackLinks.map((link, i) => (
                           <li key={i} className="flex items-center gap-2">
-                            <span className="text-xs text-gray-800 truncate flex-1">{link.player_name}</span>
+                            <PlayerLink playerId={link.player_id} newTab className="text-xs text-gray-800 truncate flex-1">{link.player_name}</PlayerLink>
                             <button
                               type="button"
                               onClick={() => { navigator.clipboard.writeText(link.url); setSuccess('Lien copié'); setTimeout(() => setSuccess(null), 2000); }}
@@ -2874,9 +2875,9 @@ export default function CalendarPage() {
                           className="flex flex-col sm:flex-row sm:items-center gap-2 p-2 hover:bg-gray-50"
                         >
                           <div className="flex-1 min-w-0">
-                            <span className="text-sm text-gray-900">
+                            <PlayerLink playerId={player.id} newTab className="text-sm text-gray-900">
                               {player.first_name} {player.last_name}
-                            </span>
+                            </PlayerLink>
                             {formPlayers[player.id]?.status === 'late' && lateDelayLabel(trainingLateDelays[player.id]) && (
                               <p className="text-xs text-amber-600 mt-0.5">
                                 Retard : {lateDelayLabel(trainingLateDelays[player.id])}
@@ -2967,7 +2968,7 @@ export default function CalendarPage() {
                           className="flex flex-col sm:flex-row sm:items-center gap-2 p-2 hover:bg-gray-50"
                         >
                           <div className="flex-1 min-w-0">
-                            <span className="text-sm text-gray-900">{getPlayerDisplayName(playerId)}</span>
+                            <PlayerLink playerId={clubPlayersWithTeams.some(({ player }) => player.id === playerId) ? playerId : null} newTab className="text-sm text-gray-900">{getPlayerDisplayName(playerId)}</PlayerLink>
                             {(trainingPlayersFormData as Record<string, { status: PlayerStatus }> | undefined)?.[playerId]?.status === 'late' && lateDelayLabel(trainingLateDelays[playerId]) && (
                               <p className="text-xs text-amber-600 mt-0.5">
                                 Retard : {lateDelayLabel(trainingLateDelays[playerId])}

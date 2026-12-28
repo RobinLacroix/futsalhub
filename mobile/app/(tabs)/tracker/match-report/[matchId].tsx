@@ -29,6 +29,7 @@ import {
 import { halfDurationsMinutes } from '../../../../lib/matchMomentum';
 import { setPieceDetail } from '../../../../lib/matchInsights';
 import { reliableLocation } from '../../../../lib/shotLocation';
+import { PlayerLink } from '../../../../components/players/PlayerLink';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -803,7 +804,9 @@ export default function MatchReportScreen() {
             return (
               <View key={p.id} style={[styles.tableRow, i % 2 === 0 ? styles.tableRowEven : {}]}>
                 <Text style={[styles.tableCell, styles.colNum, styles.muted]}>{p.number}</Text>
-                <Text style={[styles.tableCell, styles.colName]} numberOfLines={1}>{p.name}</Text>
+                <PlayerLink playerId={p.id} name={p.name} style={styles.colName}>
+                  <Text style={styles.tableCell} numberOfLines={1}>{p.name}</Text>
+                </PlayerLink>
                 <Text style={[styles.tableCell, styles.colStat, styles.muted]}>
                   {p.timePlayed > 0 ? `${Math.floor(p.timePlayed / 60)}'` : '—'}
                 </Text>
@@ -854,7 +857,9 @@ export default function MatchReportScreen() {
           {coachNoteRows.map((p, i) => (
             <View key={p.id} style={[styles.coachNoteRow, i % 2 === 0 ? styles.tableRowEven : {}]}>
               <Text style={[styles.tableCell, styles.colNum, styles.muted]}>{p.number}</Text>
-              <Text style={[styles.tableCell, styles.colName]} numberOfLines={1}>{p.name}</Text>
+              <PlayerLink playerId={p.id} name={p.name} style={styles.colName}>
+                  <Text style={styles.tableCell} numberOfLines={1}>{p.name}</Text>
+                </PlayerLink>
               <CoachNoteButton
                 value={coachNotes[p.id] ?? null}
                 onChange={note => handleSetCoachNote(p.id, note)}

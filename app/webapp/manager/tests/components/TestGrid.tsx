@@ -36,6 +36,7 @@ import {
 } from '@/lib/physicalTests';
 import type { Player } from '@/types';
 import { entryKey, type GridColumn } from '../hooks/useTestCapture';
+import { PlayerLink } from '../../../components/PlayerLink';
 
 interface TestGridProps {
   players: Player[];
@@ -170,7 +171,7 @@ export default function TestGrid({
                 <span className="tabular-nums text-gray-500">
                   {player.number != null ? `${player.number}. ` : ''}
                 </span>
-                {player.first_name} {player.last_name}
+                <PlayerLink playerId={player.id} newTab>{player.first_name} {player.last_name}</PlayerLink>
               </th>
 
               {selectedTypes.map((type) => {

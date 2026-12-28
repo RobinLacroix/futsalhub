@@ -20,6 +20,8 @@ import { fmPalette } from '@/lib/design/fmPalette';
 import { Text, Card, Stat, EmptyState, SkeletonStats, Button } from './ui';
 import { MatchMomentsView } from './MatchMomentsView';
 import { PlayerStatsPanel } from './PlayerStatsPanel';
+import { PlayerLink } from '../../components/PlayerLink';
+import { useUrlTab } from '../../hooks/useUrlTab';
 import { PlayerScatter } from './PlayerScatter';
 import { GoalsByTypeTrendChart } from './GoalsByTypeTrendChart';
 import { PlayingTimeTrendChart } from './PlayingTimeTrendChart';
@@ -256,7 +258,7 @@ export function AnalyticsView() {
 
   const [filterLoc, setFilterLoc] = useState('all');
   const [filterComp, setFilterComp] = useState('all');
-  const [activeTab, setActiveTab] = useState<'equipe' | 'joueurs' | 'tracker'>('equipe');
+  const [activeTab, setActiveTab] = useUrlTab('onglet', ['equipe', 'joueurs', 'tracker'], 'equipe');
   const [playingTimePlayerId, setPlayingTimePlayerId] = useState('');
 
   const filteredMatchIds = useMemo(() => {
@@ -655,19 +657,19 @@ export function AnalyticsView() {
                   <div style={{ display: 'flex', flexDirection: isTablet ? 'row' : 'column', gap: theme.space.sm, paddingLeft: theme.space.lg, paddingRight: theme.space.lg }}>
                     {tops.ratings.length > 0 && (
                       <TopList title="Meilleures notes" Icon={Star} color={series[0]}
-                        items={tops.ratings.map(p => ({ name: abbrevName(p.playerName), value: (p.avgRating as number).toFixed(1), valueColor: ratingColor(theme, p.avgRating as number) }))} />
+                        items={tops.ratings.map(p => ({ playerId: p.playerId, name: abbrevName(p.playerName), value: (p.avgRating as number).toFixed(1), valueColor: ratingColor(theme, p.avgRating as number) }))} />
                     )}
-                    <TopList title="Buteurs" Icon={Goal} color={series[1]} items={tops.scorers.map(p => ({ name: abbrevName(p.playerName), value: String(p.goals) }))} />
+                    <TopList title="Buteurs" Icon={Goal} color={series[1]} items={tops.scorers.map(p => ({ playerId: p.playerId, name: abbrevName(p.playerName), value: String(p.goals) }))} />
                     {tops.assists.length > 0 && (
-                      <TopList title="Passes déc." Icon={Share2} color={series[2]} items={tops.assists.map(p => ({ name: abbrevName(p.playerName), value: String(p.assist) }))} />
+                      <TopList title="Passes déc." Icon={Share2} color={series[2]} items={tops.assists.map(p => ({ playerId: p.playerId, name: abbrevName(p.playerName), value: String(p.assist) }))} />
                     )}
-                    <TopList title="Récupérations" Icon={RefreshCw} color={series[3]} items={tops.recoveries.map(p => ({ name: abbrevName(p.playerName), value: String(p.recovery) }))} />
+                    <TopList title="Récupérations" Icon={RefreshCw} color={series[3]} items={tops.recoveries.map(p => ({ playerId: p.playerId, name: abbrevName(p.playerName), value: String(p.recovery) }))} />
                     <TopList title="+/- Buts" Icon={TrendingUp} color={series[4]}
-                      items={tops.plusMinus.map(p => ({ name: abbrevName(p.playerName), value: p.plusMinusGoals > 0 ? `+${p.plusMinusGoals}` : String(p.plusMinusGoals) }))} />
+                      items={tops.plusMinus.map(p => ({ playerId: p.playerId, name: abbrevName(p.playerName), value: p.plusMinusGoals > 0 ? `+${p.plusMinusGoals}` : String(p.plusMinusGoals) }))} />
                     {tops.shooterEff.length > 0 && (
                       <TopList title="Efficacité au tir" Icon={Target} color={series[5]}
                         items={tops.shooterEff.map(p => ({
-                          name: abbrevName(p.playerName), value: `${p.shotEff}%`, sub: `${p.goals}B/${p.totalShotsAll}T`,
+                          playerId: p.playerId, name: abbrevName(p.playerName), value: `${p.shotEff}%`, sub: `${p.goals}B/${p.totalShotsAll}T`,
                           valueColor: p.shotEff >= 40 ? c.positive.default : p.shotEff >= 20 ? c.warning.default : c.negative.default,
                         }))} />
                     )}
@@ -814,7 +816,7 @@ function rankTone(index: number): 'warning' | 'tertiary' {
 
 function TopList({ title, Icon, color, items }: {
   title: string; Icon: IconType; color: string;
-  items: { name: string; value: string; sub?: string; valueColor?: string }[];
+  items: { playerId: string; name: string; value: string; sub?: string; valueColor?: string }[];
 }) {
   const { theme } = useTheme();
   return (
@@ -831,7 +833,7 @@ function TopList({ title, Icon, color, items }: {
         items.map((item, i) => (
           <div key={i} style={{ display: 'flex', alignItems: 'center', gap: theme.space.sm, minHeight: 32, paddingTop: i === 0 ? 0 : 5, paddingBottom: 5, borderTop: i === 0 ? 'none' : `1px solid ${theme.colors.border.subtle}` }}>
             <Text variant="caption" weight={700} tone={rankTone(i)} numeric style={{ width: 16, textAlign: 'center' } as React.CSSProperties}>{i + 1}</Text>
-            <Text variant="callout" numberOfLines={1} style={{ flex: 1 } as React.CSSProperties}>{item.name}</Text>
+            <Text variant="callout" numberOfLines={1} style={{ flex: 1 } as React.CSSProperties}><PlayerLink playerId={item.playerId}>{item.name}</PlayerLink></Text>
             {item.sub && <Text variant="caption" tone="tertiary" numberOfLines={1}>{item.sub}</Text>}
             <Text variant="headline" color={item.valueColor ?? color} numeric>{item.value}</Text>
           </div>
@@ -969,7 +971,7 @@ function ComboRankingTable({ allStats, playerById }: { allStats: Map<string, Com
               <div key={combo.playerIds.join('|')} style={{ display: 'flex', padding: '6px 12px', alignItems: 'flex-start', borderBottom: `1px solid ${c.border.subtle}`, backgroundColor: i % 2 === 1 ? c.bg.stripe : 'transparent' }}>
                 <Text variant="caption" weight={700} tone={rankTone(i)} numeric style={{ width: 16, textAlign: 'center', paddingTop: 2, marginRight: theme.space.xs } as React.CSSProperties}>{i + 1}</Text>
                 <div style={{ flex: 2, paddingRight: theme.space.xs, display: 'flex', flexDirection: 'column', gap: 1 }}>
-                  {combo.playerIds.map(pid => <Text key={pid} variant="caption" numberOfLines={1}>{getName(pid)}</Text>)}
+                  {combo.playerIds.map(pid => <Text key={pid} variant="caption" numberOfLines={1}><PlayerLink playerId={playerById.has(pid) ? pid : null}>{getName(pid)}</PlayerLink></Text>)}
                 </div>
                 <Text variant="tableCell" tone={sortKey === 'sharedTimeSec' ? 'accent' : 'secondary'} style={{ flex: 1, textAlign: 'center', paddingTop: 2 } as React.CSSProperties}>{fmtTime(combo.sharedTimeSec)}</Text>
                 <Text variant="tableCell" color={deltaColor(theme, combo.pmGoals)} style={{ flex: 1, textAlign: 'center', paddingTop: 2 } as React.CSSProperties}>{fmtPm(combo.pmGoals)}</Text>

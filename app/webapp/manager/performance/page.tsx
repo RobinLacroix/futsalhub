@@ -65,6 +65,8 @@ import PainSignalsPanel from './components/PainSignalsPanel';
 import PainReportsPanel from './components/PainReportsPanel';
 import TestOverviewPanel from './components/TestOverviewPanel';
 import { T, TONE_COLORS } from './theme';
+import { PlayerLink } from '../../components/PlayerLink';
+import { useUrlTab } from '../../hooks/useUrlTab';
 
 /** Charge : vue d'équipe (agrégée) ou d'un joueur (son RPE, pas une moyenne). */
 type LoadScope = 'equipe' | 'joueur';
@@ -97,7 +99,7 @@ export default function PerformancePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<ResolvedPlayer | null>(null);
-  const [tab, setTab] = useState<PerformanceTab>('infirmerie');
+  const [tab, setTab] = useUrlTab<PerformanceTab>('onglet', ['infirmerie', 'charge', 'tests'], 'infirmerie');
 
   // Filtre par poste : demandé par le préparateur physique pour sortir les
   // gardiens (poste à part) de la moyenne RPE/tests. Vide = tous les postes.
@@ -538,7 +540,9 @@ export default function PerformancePage() {
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium" style={{ color: T.text }}>
                           {entry.player.number != null ? `${entry.player.number}. ` : ''}
-                          {entry.player.first_name} {entry.player.last_name}
+                          <PlayerLink playerId={entry.player.id}>
+                            {entry.player.first_name} {entry.player.last_name}
+                          </PlayerLink>
                         </p>
                         <p className="truncate text-sm" style={{ color: T.textMuted }}>
                           {sinceLabel(row.days_out)}
@@ -590,10 +594,7 @@ export default function PerformancePage() {
 
           {/* ── Déclarations des joueurs ────────────────────────────────── */}
           <div className="mb-4">
-            <PainReportsPanel
-              reports={reports}
-              onOpenPlayer={(playerId) => router.push(`/webapp/manager/squad/${playerId}`)}
-            />
+            <PainReportsPanel reports={reports} />
           </div>
 
           {/* ── Signaux précoces ────────────────────────────────────────── */}
@@ -604,7 +605,6 @@ export default function PerformancePage() {
               minReports={minReports}
               onWindowChange={setWindowDays}
               onMinReportsChange={setMinReports}
-              onOpenPlayer={(playerId) => router.push(`/webapp/manager/squad/${playerId}`)}
             />
           </div>
 
@@ -634,7 +634,9 @@ export default function PerformancePage() {
                       />
                       <span className="min-w-0 flex-1 truncate text-sm" style={{ color: T.text }}>
                         {entry.player.number != null ? `${entry.player.number}. ` : ''}
-                        {entry.player.first_name} {entry.player.last_name}
+                        <PlayerLink playerId={entry.player.id}>
+                          {entry.player.first_name} {entry.player.last_name}
+                        </PlayerLink>
                       </span>
                       <span className="shrink-0 text-sm" style={{ color: tone.fg }}>
                         {meta.label}

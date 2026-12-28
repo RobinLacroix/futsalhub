@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react';
 import { Trophy } from 'lucide-react';
 import { getMatchMvpVotes, type MatchMvpRanking } from '@/lib/services';
+import { PlayerLink } from '../../../components/PlayerLink';
 
 export function MvpRankingPanel({ matchId }: { matchId: string }) {
   const [loading, setLoading] = useState(true);
@@ -50,7 +51,7 @@ export function MvpRankingPanel({ matchId }: { matchId: string }) {
               <tr key={row.player_id} className={i % 2 === 0 ? '' : 'bg-white/60'}>
                 <td className="py-2 font-semibold text-gray-800 flex items-center gap-1.5">
                   {isTop && <Trophy size={13} className="text-amber-500" />}
-                  {row.player_name}
+                  <PlayerLink playerId={row.player_id}>{row.player_name}</PlayerLink>
                 </td>
                 <td className="py-2 text-right w-16 font-mono text-gray-600">
                   {row.votes} vx

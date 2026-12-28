@@ -31,6 +31,7 @@ import {
 import { zoneById } from '@/lib/painMap';
 import BodyMap, { type PainSelection } from '@/components/BodyMap';
 import { T, TONE_COLORS } from '../theme';
+import { PlayerLink } from '../../../components/PlayerLink';
 
 interface AvailabilityEditorProps {
   player: { id: string; first_name: string; last_name: string };
@@ -107,7 +108,7 @@ export default function AvailabilityEditor({
         <div className="mb-4 flex items-start justify-between">
           <div>
             <h2 className="text-lg font-semibold" style={{ color: T.text }}>
-              {player.first_name} {player.last_name}
+              <PlayerLink playerId={player.id} newTab>{player.first_name} {player.last_name}</PlayerLink>
             </h2>
             <p className="text-sm" style={{ color: T.textMuted }}>
               Statut de disponibilité

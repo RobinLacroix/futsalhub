@@ -14,10 +14,10 @@
  */
 'use client';
 
-import { useState } from 'react';
 import { useTheme } from '../../contexts/ThemeContext';
 import { DashboardView } from '../dashboard/DashboardView';
 import { AnalyticsView } from '../analytics/AnalyticsView';
+import { useUrlTab } from '../../hooks/useUrlTab';
 
 type Segment = 'seance' | 'matchs';
 
@@ -29,7 +29,7 @@ const SEGMENTS: { key: Segment; label: string; hint: string }[] = [
 export default function AnalysePage() {
   const { theme } = useTheme();
   const c = theme.colors;
-  const [segment, setSegment] = useState<Segment>('seance');
+  const [segment, setSegment] = useUrlTab<Segment>('vue', ['seance', 'matchs'], 'seance');
 
   return (
     <div>

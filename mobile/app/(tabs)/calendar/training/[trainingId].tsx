@@ -46,6 +46,7 @@ import { attendanceSortRank } from '../../../../components/training/attendance';
 import { InvitePlayersSheet } from '../../../../components/match/InvitePlayersSheet';
 import { TrainingFeedbackResponsesSheet } from '../../../../components/training/TrainingFeedbackResponsesSheet';
 import { lateDelayLabel, type Training, type Player, type PlayerStatus } from '../../../../types';
+import { PlayerLink } from '../../../../components/players/PlayerLink';
 
 type SquadFilter = 'all' | 'outfield';
 
@@ -617,13 +618,15 @@ export default function TrainingDetailScreen() {
                       style={styles.playerCard}
                     >
                       <View style={styles.playerHeader}>
-                        <PlayerIdentity
-                          firstName={p.first_name}
-                          lastName={p.last_name}
-                          number={p.number}
-                          highlighted={isConv}
-                          muted={!isConv}
-                        />
+                        <PlayerLink playerId={p.id} name={`${p.first_name} ${p.last_name}`} style={styles.flex}>
+                          <PlayerIdentity
+                            firstName={p.first_name}
+                            lastName={p.last_name}
+                            number={p.number}
+                            highlighted={isConv}
+                            muted={!isConv}
+                          />
+                        </PlayerLink>
                         {isGoalkeeper(p) && <Badge label="GB" size="sm" />}
                         {/* Absente pour un joueur disponible : dix-huit pastilles
                             vertes n'apprennent rien, deux pastilles ambre se
@@ -696,9 +699,11 @@ export default function TrainingDetailScreen() {
               return (
                 <Card key={playerId} variant="flat" padding="sm" style={styles.playerCard}>
                   <View style={styles.playerHeader}>
-                    <Text variant="body" weight="600" numberOfLines={1} style={styles.flex}>
-                      {name}
-                    </Text>
+                    <PlayerLink playerId={invitedPlayer?.id} name={name} style={styles.flex}>
+                      <Text variant="body" weight="600" numberOfLines={1}>
+                        {name}
+                      </Text>
+                    </PlayerLink>
                     {invitedPlayer && isGoalkeeper(invitedPlayer) && <Badge label="GB" size="sm" />}
                     <Button
                       label="Retirer"

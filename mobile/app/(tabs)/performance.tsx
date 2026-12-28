@@ -84,6 +84,7 @@ import {
 import { zoneLabel } from '../../lib/painMap';
 import type { ThemeColors } from '../../lib/design/tokens';
 import type { ClubPainReportGroup, Player } from '../../types';
+import { PlayerLink, useOpenPlayer } from '../../components/players/PlayerLink';
 
 type PerformanceTab = 'infirmerie' | 'charge' | 'tests';
 
@@ -283,9 +284,11 @@ function SignalsSection({ signals }: { signals: PainSignalRow[] }) {
                 padding="md"
                 style={{ gap: 2 }}
               >
-                <Text variant="headline">
-                  {signal.first_name} {signal.last_name}
-                </Text>
+                <PlayerLink playerId={signal.player_id} name={`${signal.first_name} ${signal.last_name}`}>
+                  <Text variant="headline">
+                    {signal.first_name} {signal.last_name}
+                  </Text>
+                </PlayerLink>
                 {/* Un fait, jamais un diagnostic : « 4 signalements ischio
                     gauche en 18 jours » se vérifie et ouvre une
                     conversation ; « risque de lésion » est une assertion
@@ -449,6 +452,7 @@ export default function PerformanceScreen() {
   const c = theme.colors;
   const isTablet = useIsTablet();
   const router = useRouter();
+  const openPlayer = useOpenPlayer();
   const { activeTeamId, activeTeam } = useActiveTeam();
   const { activeSeason, clubSeason } = useActiveSeason();
   // Raccourci depuis Analyse > Séance : ?tab=charge ouvre directement l'onglet.
@@ -940,7 +944,7 @@ export default function PerformanceScreen() {
                   <SignalsSection signals={signals} />
                   <ReportsSection
                     reports={recentReports}
-                    onOpenPlayer={(playerId) => router.push(`/(tabs)/squad/${playerId}` as never)}
+                    onOpenPlayer={openPlayer}
                   />
                 </View>
               </View>
@@ -959,7 +963,7 @@ export default function PerformanceScreen() {
                 <SignalsSection signals={signals} />
                 <ReportsSection
                   reports={recentReports}
-                  onOpenPlayer={(playerId) => router.push(`/(tabs)/squad/${playerId}` as never)}
+                  onOpenPlayer={openPlayer}
                 />
               </>
             )}

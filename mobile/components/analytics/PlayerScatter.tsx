@@ -23,6 +23,7 @@ import {
   scatterSummary,
   type AxisKey,
 } from './scatter';
+import { PlayerLink } from '../players/PlayerLink';
 
 /** Distance maximale, en points, entre le doigt et le joueur visé. */
 const TOUCH_RADIUS = 32;
@@ -183,9 +184,16 @@ export function PlayerScatter({ rows }: { rows: PlayerStats[] }) {
       {selected ? (
         <View style={{ gap: 4, padding: theme.space.md, borderRadius: theme.radius.sm, backgroundColor: c.bg.sunken }}>
           {selected.players.map((p) => (
-            <Text key={p.id} variant="callout">
-              {`${p.name} · ${axisLabel(y, normalized)} : ${fmtAxis(p.y, y, normalized)} · ${axisLabel(x, normalized)} : ${fmtAxis(p.x, x, normalized)}`}
-            </Text>
+            <View key={p.id}>
+              <PlayerLink playerId={p.id} name={p.name} style={styles.nameLink}>
+                <Text variant="callout" weight="700" style={{ textDecorationLine: 'underline' }}>
+                  {p.name}
+                </Text>
+              </PlayerLink>
+              <Text variant="callout">
+                {`${axisLabel(y, normalized)} : ${fmtAxis(p.y, y, normalized)} · ${axisLabel(x, normalized)} : ${fmtAxis(p.x, x, normalized)}`}
+              </Text>
+            </View>
           ))}
         </View>
       ) : null}
@@ -232,5 +240,6 @@ export function PlayerScatter({ rows }: { rows: PlayerStats[] }) {
 
 const styles = StyleSheet.create({
   wrap: { flexDirection: 'row', flexWrap: 'wrap' },
+  nameLink: { alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' },
   option: { flexDirection: 'row', alignItems: 'center' },
 });

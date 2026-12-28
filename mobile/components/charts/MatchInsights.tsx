@@ -29,6 +29,7 @@ import {
   type ZoneStat,
   type ZoneStats,
 } from '../../lib/matchInsights';
+import { PlayerLink } from '../players/PlayerLink';
 
 export interface InsightColors {
   text: string;
@@ -138,9 +139,11 @@ export function OnOffTable({
         const tone = !isGapSolid(r) ? c.muted : value > 0 ? c.positive : c.negative;
         return (
           <View key={r.playerId} style={[styles.row, { borderColor: c.line }]}>
-            <Text style={[styles.name, { color: c.text }]} numberOfLines={1}>
-              {r.name}
-            </Text>
+            <PlayerLink playerId={r.playerId} name={r.name} style={styles.flex}>
+              <Text style={[styles.nameText, { color: c.text }]} numberOfLines={1}>
+                {r.name}
+              </Text>
+            </PlayerLink>
             {side(r.on)}
             {side(r.off)}
             {season && (
@@ -321,9 +324,19 @@ export function AssistDuosTable({
     <View>
       {rows.map((d) => (
         <View key={`${d.passerId}>${d.scorerId}`} style={[styles.row, { borderColor: c.line }]}>
-          <Text style={[styles.name, { color: c.text }]} numberOfLines={1}>
-            {d.passer} <Text style={{ color: c.muted }}>→</Text> {d.scorer}
-          </Text>
+          <View style={styles.duo}>
+            <PlayerLink playerId={d.passerId} name={d.passer} style={styles.duoName}>
+              <Text style={[styles.nameText, { color: c.text }]} numberOfLines={1}>
+                {d.passer}
+              </Text>
+            </PlayerLink>
+            <Text style={[styles.nameText, { color: c.muted }]}> → </Text>
+            <PlayerLink playerId={d.scorerId} name={d.scorer} style={styles.duoName}>
+              <Text style={[styles.nameText, { color: c.text }]} numberOfLines={1}>
+                {d.scorer}
+              </Text>
+            </PlayerLink>
+          </View>
           <Text style={[styles.cell, { color: c.text }]}>{plural(d.goals, 'but')}</Text>
         </View>
       ))}
@@ -348,6 +361,9 @@ const styles = StyleSheet.create({
   },
   head: { fontSize: 12, fontWeight: '600' },
   name: { flex: 1, fontSize: 14, fontWeight: '600' },
+  nameText: { fontSize: 14, fontWeight: '600' },
+  duo: { flex: 1, flexDirection: 'row', alignItems: 'center' },
+  duoName: { flexShrink: 1 },
   side: { width: 88, textAlign: 'right', alignItems: 'flex-end' },
   gap: { width: 52, textAlign: 'right' },
   cell: { fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'] },

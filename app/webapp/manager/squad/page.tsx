@@ -24,9 +24,11 @@ import {
 } from 'lucide-react';
 import { STRONG_FOOT_OPTIONS } from '@/lib/playerVocabulary';
 import { useActiveTeam } from '../../hooks/useActiveTeam';
+import { useUrlTab } from '../../hooks/useUrlTab';
 import { useActiveSeasonContext } from '../../contexts/ActiveSeasonContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import ImportPlayersModal from './ImportPlayersModal';
+import { PlayerLink } from '../../components/PlayerLink';
 
 // ─── Design tokens (dérivés du thème, voir lib/design/tokens.ts) ─────────────
 function useT() {
@@ -116,7 +118,7 @@ function PlayerCard({
         {/* Name */}
         <div style={{ marginBottom: 12 }}>
           <div style={{ fontSize: 13, fontWeight: 800, color: t.text, letterSpacing: '0.3px', lineHeight: 1.2 }}>
-            {player.last_name.toUpperCase()}
+            <PlayerLink playerId={player.id}>{player.last_name.toUpperCase()}</PlayerLink>
           </div>
           <div style={{ fontSize: 11, color: t.textMuted, marginTop: 2 }}>
             {player.first_name}{player.birth_date ? ` · ${calcAge(player.birth_date)} ans` : ''}
@@ -352,7 +354,7 @@ export default function SquadPage() {
   const [matchFilter, setMatchFilter]   = useState<MatchTypeFilter>('all');
   const [sortKey, setSortKey]           = useState<SortKey>('name');
   const [sortDir, setSortDir]           = useState<SortDir>('asc');
-  const [viewMode, setViewMode]         = useState<'cards' | 'table'>('cards');
+  const [viewMode, setViewMode]         = useUrlTab('vue', ['cards', 'table'], 'cards');
 
   // ── Data loading ────────────────────────────────────────────────────────────
 
@@ -904,7 +906,7 @@ export default function SquadPage() {
                         </span>
                       </td>
                       <td style={{ padding: '10px 8px' }}>
-                        <div style={{ fontSize: 13, fontWeight: 700, color: t.text }}>{player.last_name.toUpperCase()}</div>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: t.text }}><PlayerLink playerId={player.id}>{player.last_name.toUpperCase()}</PlayerLink></div>
                         <div style={{ fontSize: 11, color: t.textMuted, marginTop: 1 }}>{player.first_name}</div>
                       </td>
                       <td style={{ padding: '10px 8px' }}>

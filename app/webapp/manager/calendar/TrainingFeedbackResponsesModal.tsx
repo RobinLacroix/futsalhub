@@ -13,6 +13,7 @@
 import { useEffect, useState } from 'react';
 import { X, MessageCircle } from 'lucide-react';
 import { getTrainingFeedbackResponses, type TrainingFeedbackResponse } from '@/lib/services';
+import { PlayerLink } from '../../components/PlayerLink';
 
 export interface TrainingFeedbackResponsesModalProps {
   trainingId: string;
@@ -61,7 +62,7 @@ export function TrainingFeedbackResponsesModal({ trainingId, onClose }: Training
             responses.map((r) => (
               <div key={r.player_id} className="border border-gray-200 rounded-lg p-3">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="font-semibold text-sm text-gray-900">{r.player_name}</span>
+                  <PlayerLink playerId={r.player_id} newTab className="font-semibold text-sm text-gray-900">{r.player_name}</PlayerLink>
                   {r.is_guest && (
                     <span className="text-xs font-medium text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full">
                       Invité·e{r.team_name ? ` · ${r.team_name}` : ''}

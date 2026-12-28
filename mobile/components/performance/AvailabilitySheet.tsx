@@ -37,6 +37,7 @@ import {
   type AvailabilityStatus,
 } from '../../lib/availability';
 import { zoneById } from '../../lib/painMap';
+import { PlayerLink } from '../players/PlayerLink';
 
 const STATUS_CHIPS: readonly ChipOption<string>[] = AVAILABILITY_ORDER.map((status) => ({
   value: status,
@@ -145,6 +146,18 @@ export function AvailabilitySheet({
       maxHeight="90%"
     >
       <View style={{ gap: theme.space.lg }}>
+        {player ? (
+          <PlayerLink
+            playerId={player.id}
+            name={`Fiche de ${player.first_name} ${player.last_name}`}
+            onNavigate={onClose}
+            style={{ alignSelf: 'flex-start' }}
+          >
+            <Text variant="body" tone="accent" weight="600">
+              Voir la fiche du joueur
+            </Text>
+          </PlayerLink>
+        ) : null}
         <Field label="Statut">
           <ChipGroup
             label="Statut de disponibilité"

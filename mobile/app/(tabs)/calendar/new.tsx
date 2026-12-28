@@ -32,6 +32,7 @@ import { AttendancePicker } from '../../../components/training/AttendancePicker'
 import { InvitePlayersSheet } from '../../../components/match/InvitePlayersSheet';
 import { DateTimeField, hasNativePicker } from '../../../components/match/DateTimeField';
 import type { Player, PlayerStatus } from '../../../types';
+import { PlayerLink } from '../../../components/players/PlayerLink';
 
 export type TrainingTheme = 'Offensif' | 'Défensif' | 'Transition' | 'Supériorité';
 
@@ -382,13 +383,15 @@ export default function NewTrainingScreen() {
                     style={styles.playerCard}
                   >
                     <View style={styles.playerHeader}>
-                      <PlayerIdentity
-                        firstName={p.first_name}
-                        lastName={p.last_name}
-                        number={p.number}
-                        highlighted={!!status}
-                        muted={!status}
-                      />
+                      <PlayerLink playerId={p.id} name={`${p.first_name} ${p.last_name}`} style={styles.flex}>
+                        <PlayerIdentity
+                          firstName={p.first_name}
+                          lastName={p.last_name}
+                          number={p.number}
+                          highlighted={!!status}
+                          muted={!status}
+                        />
+                      </PlayerLink>
                       {/* Absente pour un joueur disponible : voir AvailabilityPill. */}
                       <AvailabilityPill
                         status={availability.statusOf(p.id)}
@@ -452,9 +455,11 @@ export default function NewTrainingScreen() {
               return (
                 <Card key={playerId} variant="flat" padding="sm" style={styles.playerCard}>
                   <View style={styles.playerHeader}>
-                    <Text variant="body" weight="600" numberOfLines={1} style={styles.flex}>
-                      {name}
-                    </Text>
+                    <PlayerLink playerId={clubPlayersWithTeams.some((x) => x.player.id === playerId) ? playerId : null} name={name} style={styles.flex}>
+                      <Text variant="body" weight="600" numberOfLines={1}>
+                        {name}
+                      </Text>
+                    </PlayerLink>
                     <Button
                       label="Retirer"
                       variant="ghost"

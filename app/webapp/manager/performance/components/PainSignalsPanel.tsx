@@ -32,6 +32,7 @@ import {
   type PainSignalRow,
 } from '@/lib/availability';
 import { T, INTENSITY_RAMP } from '../theme';
+import { PlayerLink } from '../../../components/PlayerLink';
 
 interface PainSignalsPanelProps {
   signals: PainSignalRow[];
@@ -39,7 +40,6 @@ interface PainSignalsPanelProps {
   minReports: number;
   onWindowChange: (days: number) => void;
   onMinReportsChange: (count: number) => void;
-  onOpenPlayer: (playerId: string) => void;
 }
 
 const WINDOW_CHOICES = [14, 21, 30];
@@ -54,7 +54,6 @@ export default function PainSignalsPanel({
   minReports,
   onWindowChange,
   onMinReportsChange,
-  onOpenPlayer,
 }: PainSignalsPanelProps) {
   return (
     <section
@@ -114,9 +113,9 @@ export default function PainSignalsPanel({
             const span = daysBetween(signal.first_reported, signal.last_reported);
             return (
               <li key={`${signal.player_id}:${signal.zone}:${signal.side}`}>
-                <button
-                  type="button"
-                  onClick={() => onOpenPlayer(signal.player_id)}
+                <PlayerLink
+                  playerId={signal.player_id}
+                  block
                   className="flex w-full items-center gap-3 py-3 text-left"
                 >
                   <AlertCircle className="h-4 w-4 shrink-0" style={{ color: T.textMuted }} />
@@ -147,7 +146,7 @@ export default function PainSignalsPanel({
                       {signal.avg_intensity.toFixed(1)} / 10
                     </span>
                   </div>
-                </button>
+                </PlayerLink>
               </li>
             );
           })}

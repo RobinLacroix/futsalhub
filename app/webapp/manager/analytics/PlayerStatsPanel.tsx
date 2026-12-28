@@ -17,6 +17,7 @@ import {
   METRICS, SORT_OPTIONS, computeBenchmarks, density, deltaToMean, fmtMetric, fmtTime,
   normalizedMetric, rawMetric, sortRows, type MetricDef, type PlayerStats, type SortKey,
 } from './playerStats';
+import { PlayerLink } from '../../components/PlayerLink';
 
 const PRIMARY_KEYS = ['goals', 'assist', 'plusMinusGoals'] as const;
 
@@ -111,7 +112,7 @@ function PlayerStatCard({
           <Text variant="caption" tone="tertiary" numeric>{rank}</Text>
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <Text variant="headline" numberOfLines={1}>{row.playerName}</Text>
+          <Text variant="headline" numberOfLines={1}><PlayerLink playerId={row.playerId}>{row.playerName}</PlayerLink></Text>
           <Text variant="caption" tone="tertiary" numeric>
             {row.matchesPlayed} match{row.matchesPlayed > 1 ? 's' : ''} · {fmtTime(row.totalTimeSeconds)}
           </Text>
@@ -216,7 +217,7 @@ function StatsTableTablet({
               backgroundColor: i % 2 === 1 ? c.bg.stripe : 'transparent',
             }}>
               <Text variant="caption" tone="tertiary" numeric style={{ width: 20 } as React.CSSProperties}>{i + 1}</Text>
-              <Text variant="tableCell" numberOfLines={1} style={{ flex: 1 } as React.CSSProperties}>{row.playerName}</Text>
+              <Text variant="tableCell" numberOfLines={1} style={{ flex: 1 } as React.CSSProperties}><PlayerLink playerId={row.playerId}>{row.playerName}</PlayerLink></Text>
             </div>
           ))}
         </div>

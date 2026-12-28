@@ -44,6 +44,7 @@ import {
   type PlayerStats,
   type SortKey,
 } from './playerStats';
+import { PlayerLink } from '../players/PlayerLink';
 
 /** Métriques mises en avant sur la carte téléphone. Les autres passent en pied. */
 const PRIMARY_KEYS = ['goals', 'assist', 'plusMinusGoals'] as const;
@@ -224,9 +225,11 @@ function PlayerStatCard({
           </Text>
         </View>
         <View style={{ flex: 1 }}>
-          <Text variant="headline" numberOfLines={1}>
-            {row.playerName}
-          </Text>
+          <PlayerLink playerId={row.playerId} name={row.playerName}>
+            <Text variant="headline" numberOfLines={1}>
+              {row.playerName}
+            </Text>
+          </PlayerLink>
           <Text variant="caption" tone="tertiary" numeric>
             {row.matchesPlayed} match{row.matchesPlayed > 1 ? 's' : ''} · {fmtTime(row.totalTimeSeconds)}
           </Text>
@@ -459,9 +462,11 @@ function StatsTableTablet({
               <Text variant="caption" tone="tertiary" numeric style={{ width: 20 }}>
                 {i + 1}
               </Text>
-              <Text variant="tableCell" numberOfLines={1} style={{ flex: 1 }}>
-                {row.playerName}
-              </Text>
+              <PlayerLink playerId={row.playerId} name={row.playerName} style={{ flex: 1 }}>
+                <Text variant="tableCell" numberOfLines={1}>
+                  {row.playerName}
+                </Text>
+              </PlayerLink>
             </View>
           ))}
         </View>

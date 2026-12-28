@@ -30,6 +30,7 @@ import {
   testSecondaryReading,
   type PhysicalTestType,
 } from '../../lib/physicalTests';
+import { PlayerLink } from '../players/PlayerLink';
 
 export interface PlayerTestRowProps {
   playerId: string;
@@ -97,12 +98,14 @@ function PlayerTestRowBase({
       ]}
     >
       <View style={styles.identity}>
-        <PlayerIdentity
-          firstName={firstName}
-          lastName={lastName}
-          number={number}
-          muted={!hasAnyValue}
-        />
+        <PlayerLink playerId={playerId} name={`${firstName} ${lastName}`}>
+          <PlayerIdentity
+            firstName={firstName}
+            lastName={lastName}
+            number={number}
+            muted={!hasAnyValue}
+          />
+        </PlayerLink>
         {retained !== null && (
           <Text variant="caption" tone="accent" numeric style={styles.retained}>
             retenu {formatTestValue(retained, testType)} {testType.unit}

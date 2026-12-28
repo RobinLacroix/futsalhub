@@ -56,6 +56,7 @@ import {
 } from '../../lib/physicalTests';
 import { exportSquadOverview } from '../../lib/physicalTestsExport';
 import type { ThemeColors } from '../../lib/design/tokens';
+import { PlayerLink } from '../players/PlayerLink';
 
 interface RosterPlayer {
   id: string;
@@ -387,9 +388,11 @@ export function TestOverviewSection({
                     backgroundColor: index % 2 === 1 ? c.bg.sunken : 'transparent',
                   }}
                 >
-                  <Text variant="caption" weight="600" numberOfLines={2}>
-                    {player.first_name} {player.last_name}
-                  </Text>
+                  <PlayerLink playerId={player.id} name={`${player.first_name} ${player.last_name}`}>
+                    <Text variant="caption" weight="600" numberOfLines={2}>
+                      {player.first_name} {player.last_name}
+                    </Text>
+                  </PlayerLink>
                 </View>
               ))}
               <View

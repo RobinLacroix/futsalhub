@@ -19,6 +19,7 @@ import {
   type MatchMvpRanking,
 } from '../../lib/services/feedback';
 import { Sheet, Text, Card, Badge, EmptyState } from '../ui';
+import { PlayerLink } from '../players/PlayerLink';
 
 export interface TrainingFeedbackResponsesSheetProps {
   visible: boolean;
@@ -101,9 +102,11 @@ export function TrainingFeedbackResponsesSheet({ visible, onClose, trainingId, m
               return (
                 <View key={row.player_id} style={styles.mvpRow}>
                   {isTop && <Ionicons name="trophy" size={14} color={c.warning.default} />}
-                  <Text variant="body" weight="600" style={styles.flex} numberOfLines={1}>
-                    {row.player_name}
-                  </Text>
+                  <PlayerLink playerId={row.player_id} name={row.player_name} onNavigate={onClose} style={styles.flex}>
+                    <Text variant="body" weight="600" numberOfLines={1}>
+                      {row.player_name}
+                    </Text>
+                  </PlayerLink>
                   <Text variant="body" numeric tone="secondary">
                     {row.votes} vx
                   </Text>
@@ -117,9 +120,11 @@ export function TrainingFeedbackResponsesSheet({ visible, onClose, trainingId, m
           responses.map((r) => (
             <Card key={r.player_id} variant="flat" padding="md" style={{ gap: theme.space.sm }}>
               <View style={styles.header}>
-                <Text variant="body" weight="600" style={styles.flex} numberOfLines={1}>
-                  {r.player_name}
-                </Text>
+                <PlayerLink playerId={r.player_id} name={r.player_name} onNavigate={onClose} style={styles.flex}>
+                  <Text variant="body" weight="600" numberOfLines={1}>
+                    {r.player_name}
+                  </Text>
+                </PlayerLink>
                 {r.is_guest && <Badge label={r.team_name ? `Invité·e · ${r.team_name}` : 'Invité·e'} size="sm" />}
               </View>
               <View style={styles.scoresRow}>

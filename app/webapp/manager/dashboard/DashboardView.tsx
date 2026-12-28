@@ -17,12 +17,14 @@ import {
   Users, TrendingUp, GraduationCap, Stethoscope, UsersRound,
 } from 'lucide-react';
 import { useActiveTeam } from '../../hooks/useActiveTeam';
+import { useUrlTab } from '../../hooks/useUrlTab';
 import { useActiveSeasonContext } from '../../contexts/ActiveSeasonContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { trainingsService, matchesService, playersService, getTeamFeedbackForLastSessions, type TeamFeedbackRow } from '@/lib/services';
 import type { Training, Match, Player } from '@/types';
 import { deltaColor, type Theme } from '@/lib/design/tokens';
 import { fmPalette } from '@/lib/design/fmPalette';
+import { PlayerLink, usePlayerHref } from '../../components/PlayerLink';
 
 // ─── Palette de l'écran — dérivée du thème, miroir de dashColors() mobile ────
 function dashColors(theme: Theme) {
@@ -85,11 +87,12 @@ export function DashboardView() {
   const { theme } = useTheme();
   const C = dashColors(theme);
   const router = useRouter();
+  const hrefOf = usePlayerHref();
   const { activeTeamId, activeTeam } = useActiveTeam();
   const { activeSeason } = useActiveSeasonContext();
 
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<TabId>('season');
+  const [tab, setTab] = useUrlTab<TabId>('seance', ['season', 'squad'], 'season');
 
   const [trainings, setTrainings] = useState<Training[]>([]);
   const [matches, setMatches] = useState<Match[]>([]);
@@ -483,7 +486,7 @@ export function DashboardView() {
                     return (
                       <tr
                         key={row.player.id}
-                        onClick={() => router.push(`/webapp/manager/squad/${row.player.id}`)}
+                        onClick={() => router.push(hrefOf(row.player.id))}
                         style={{ backgroundColor: i % 2 === 0 ? C.card : C.stripe, cursor: 'pointer', height: 50, borderBottom: `1px solid ${C.border}` }}
                       >
                         <td style={{ padding: 0, position: 'relative', width: 28 }}>
@@ -491,8 +494,10 @@ export function DashboardView() {
                           <span style={{ display: 'block', textAlign: 'center', fontSize: 12, fontWeight: 700, color: C.light }}>{i + 1}</span>
                         </td>
                         <td style={{ padding: '4px 4px 4px 0' }}>
-                          <div style={{ fontSize: 12, fontWeight: 700, color: C.text, letterSpacing: 0.2 }}>{row.player.last_name.toUpperCase()}</div>
-                          <div style={{ fontSize: 10, color: C.muted, marginTop: 1 }}>{row.player.first_name}</div>
+                          <PlayerLink playerId={row.player.id} className="block">
+                            <div style={{ fontSize: 12, fontWeight: 700, color: C.text, letterSpacing: 0.2 }}>{row.player.last_name.toUpperCase()}</div>
+                            <div style={{ fontSize: 10, color: C.muted, marginTop: 1 }}>{row.player.first_name}</div>
+                          </PlayerLink>
                         </td>
                         <td style={{ textAlign: 'center', width: 48 }}>
                           <span style={{
@@ -537,7 +542,7 @@ export function DashboardView() {
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                   {group.list.map((p) => (
                     <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 4, borderRadius: 8, border: `1.5px solid ${group.color}`, padding: '4px 8px' }}>
-                      <span style={{ fontSize: 11, fontWeight: 600, color: group.color, whiteSpace: 'nowrap' }}>{p.first_name[0]}. {p.last_name}</span>
+                      <PlayerLink playerId={p.id} style={{ fontSize: 11, fontWeight: 600, color: group.color, whiteSpace: 'nowrap' }}>{p.first_name[0]}. {p.last_name}</PlayerLink>
                       <span style={{ fontSize: 11, fontWeight: 800, color: group.color }}>{data.attendanceRate[p.id] ?? 0}%</span>
                     </div>
                   ))}

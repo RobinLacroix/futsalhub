@@ -40,6 +40,7 @@ import { useTheme, makeStyles } from '../contexts/ThemeContext';
 import { deltaColor, type ThemeColors } from '../lib/design/tokens';
 import { fmPalette } from './players/fmPalette';
 import { positionStyle } from './players/positions';
+import { PlayerLink, useOpenPlayer } from './players/PlayerLink';
 
 // ─── Palette de l'écran ───────────────────────────────────────────────────────
 
@@ -140,6 +141,7 @@ export function TeamDashboardView() {
   const { theme } = useTheme();
   const C = dashColors(theme.colors, theme.scheme);
   const router  = useRouter();
+  const openPlayer = useOpenPlayer();
   const { activeTeamId, activeTeam } = useActiveTeam();
   const { activeSeason } = useActiveSeason();
   // `width >= 768` prenait un iPhone en paysage (l'app autorise la rotation)
@@ -600,7 +602,7 @@ export function TeamDashboardView() {
                       <TouchableOpacity
                         key={row.player.id}
                         style={[s.fmRow, { backgroundColor: i % 2 === 0 ? C.card : theme.colors.bg.stripe }]}
-                        onPress={() => router.push(`/squad/${row.player.id}` as any)}
+                        onPress={() => openPlayer(row.player.id)}
                         activeOpacity={0.6}
                       >
                         <View style={[s.fmStripe, { backgroundColor: C.blue }]} />
@@ -663,14 +665,19 @@ export function TeamDashboardView() {
                 </View>
                 <View style={s.attendPlayerRow}>
                   {group.list.map((p) => (
-                    <View key={p.id} style={[s.attendPlayerChip, { borderColor: group.color }]}>
+                    <PlayerLink
+                      key={p.id}
+                      playerId={p.id}
+                      name={`${p.first_name} ${p.last_name}, ${data.attendanceRate[p.id] ?? 0}%`}
+                      style={[s.attendPlayerChip, { borderColor: group.color }]}
+                    >
                       <Text style={[s.attendPlayerName, { color: group.color }]} numberOfLines={1}>
                         {p.first_name[0]}. {p.last_name}
                       </Text>
                       <Text style={[s.attendPlayerPct, { color: group.color }]}>
                         {data.attendanceRate[p.id] ?? 0}%
                       </Text>
-                    </View>
+                    </PlayerLink>
                   ))}
                 </View>
               </View>

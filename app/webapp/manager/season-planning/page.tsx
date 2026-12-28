@@ -13,6 +13,7 @@ import {
   LogOut, Search, RefreshCw, CheckCircle, Pencil, ExternalLink, RotateCcw,
   PlayCircle, Undo2, AlertTriangle, Users, ArrowRight,
 } from 'lucide-react';
+import { playerHref } from '../../components/PlayerLink';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -623,7 +624,7 @@ export default function SeasonPlanningPage() {
         >
           {ctxPlayer && (
             <Link
-              href={`/webapp/manager/squad/${ctxPlayer.id}`}
+              href={playerHref(ctxPlayer.id, '/webapp/manager/season-planning')}
               onClick={closeCtxMenu}
               className="flex items-center gap-2 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 w-full"
             >

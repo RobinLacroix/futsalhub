@@ -4,9 +4,11 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { format } from 'date-fns';
 import { Button, EmptyState, SkeletonList, Text } from '../ui';
 import { currentCycle, getPlayerPlan, getTeamCycles, type DevelopmentCycle, type StaffPlan } from '../../lib/services/developmentPlans';
+import { usePlayerRouteBase } from '../players/PlayerLink';
 
 export function PlanSummaryCard({ playerId, playerName, teamId }: { playerId: string; playerName: string; teamId: string }) {
   const router = useRouter();
+  const base = usePlayerRouteBase();
   const [cycle, setCycle] = useState<DevelopmentCycle | null>(null);
   const [plan, setPlan] = useState<StaffPlan | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -29,7 +31,7 @@ export function PlanSummaryCard({ playerId, playerName, teamId }: { playerId: st
     return <EmptyState icon="cloud-offline-outline" title="Le plan ne se charge pas" tone="negative" compact action={{ label: 'Réessayer', onPress: () => { void load(); } }} />;
   }
   if (!cycle) {
-    return <EmptyState icon="flag-outline" title="Aucun cycle en cours" compact action={{ label: 'Créer un cycle', onPress: () => router.push('/(tabs)/squad/cycle') }} />;
+    return <EmptyState icon="flag-outline" title="Aucun cycle en cours" compact action={{ label: 'Créer un cycle', onPress: () => router.push(`${base}/cycle`) }} />;
   }
   return (
     <>
@@ -47,7 +49,7 @@ export function PlanSummaryCard({ playerId, playerName, teamId }: { playerId: st
         label={plan ? 'Ouvrir le plan' : 'Préparer le plan'}
         variant="secondary"
         icon="flag-outline"
-        onPress={() => router.push({ pathname: '/(tabs)/squad/plan', params: { playerId, cycleId: cycle.id, name: playerName } })}
+        onPress={() => router.push({ pathname: `${base}/plan`, params: { playerId, cycleId: cycle.id, name: playerName } })}
         block
       />
     </>

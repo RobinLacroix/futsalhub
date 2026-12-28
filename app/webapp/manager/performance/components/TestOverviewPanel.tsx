@@ -55,6 +55,7 @@ import {
 } from '@/lib/physicalTests';
 import { T } from '../theme';
 import TestHistoryModal from './TestHistoryModal';
+import { PlayerLink } from '../../../components/PlayerLink';
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
@@ -436,7 +437,9 @@ export default function TestOverviewPanel({
                         className="sticky left-0 truncate whitespace-nowrap px-2 py-1 text-sm"
                         style={{ backgroundColor: T.cardBg, color: T.text }}
                       >
-                        {player.first_name} {player.last_name}
+                        <PlayerLink playerId={player.id}>
+                          {player.first_name} {player.last_name}
+                        </PlayerLink>
                       </td>
                       {columns.map((type) => {
                         const cell = row?.cells.get(type.id) ?? null;
@@ -524,6 +527,7 @@ export default function TestOverviewPanel({
       <TestHistoryModal
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
+        playerId={historyTarget?.playerId}
         playerName={historyTarget?.playerName ?? ''}
         series={historySeries}
       />
