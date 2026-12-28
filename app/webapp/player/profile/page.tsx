@@ -28,6 +28,7 @@ import BodyMap, { type PainSelection } from '@/components/BodyMap';
 import type { PainReportGroup, PlayerStatus } from '@/types';
 import { MyPlanPanel } from './MyPlanPanel';
 import { PlayerTestsPanel } from './PlayerTestsPanel';
+import { PlayerMatchList } from './PlayerMatchList';
 
 const RadarChartWrapper = dynamic(() => import('../../components/RadarChartWrapper'), { ssr: false });
 
@@ -376,6 +377,11 @@ export default function PlayerProfilePage() {
             </div>
           </Section>
         )}
+
+        {/* ── Match par match ────────────────────────────────────── */}
+        <Section title="Match par match" icon={<Calendar size={14} color={T.navy} />}>
+          <PlayerMatchList playerId={player.id} teamId={teamId} filter={matchFilter} />
+        </Section>
 
         {/* ── Radar chart ────────────────────────────────────────── */}
         <Section title="Profil de performance" icon={<Activity size={14} color={T.navy} />}>

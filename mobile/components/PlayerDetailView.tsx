@@ -117,6 +117,8 @@ export interface PlayerDetailViewProps {
   section?: 'stats' | 'health';
   /** Première section de la fiche, côté staff : le plan du joueur. */
   planSlot?: React.ReactNode;
+  /** Détail match par match, sous les totaux. Absent : section masquée. */
+  matchListSlot?: React.ReactNode;
   onBack?: () => void;
   onEdit?: () => void;
   onAddToTeam?: (teamId: string) => void;
@@ -194,6 +196,7 @@ export function PlayerDetailView({
   onUnlinked,
   section,
   planSlot,
+  matchListSlot,
 }: PlayerDetailViewProps) {
   const { theme } = useTheme();
   const p = useMemo(() => fmPalette(theme.colors, theme.scheme), [theme]);
@@ -574,6 +577,12 @@ export function PlayerDetailView({
             </>
           )}
         </FMSection>
+
+        {matchListSlot && (
+          <FMSection title="Match par match" p={p}>
+            {matchListSlot}
+          </FMSection>
+        )}
 
         {/* ── Radar ──────────────────────────────────────────────────────── */}
         <FMSection title="Radar de performance" p={p}>

@@ -139,7 +139,8 @@ export interface ChipOption<T extends string> {
 
 export interface ChipGroupProps<T extends string> {
   options: readonly ChipOption<T>[];
-  value: T;
+  /** `null` : rien de sélectionné encore. */
+  value: T | null;
   onChange: (value: T) => void;
   /** Annoncé comme intitulé du groupe. */
   label: string;

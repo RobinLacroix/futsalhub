@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import { ChipGroup, EmptyState } from '../../components/ui';
 import { MyPlanPanel } from '../../components/development/MyPlanPanel';
 import { SkeletonDetail } from '../../components/ui/Skeleton';
@@ -16,8 +17,10 @@ import {
 import { getPlayerTrainingCalendar } from '../../lib/services/trainings';
 import { getMyOwnFeedbackHistory, type PlayerFeedbackRow } from '../../lib/services/feedback';
 import { getMyPlayerTeamIds } from '../../lib/services/playerConvocations';
+import { getMyPlan } from '../../lib/services/developmentPlans';
 import type { PlayerEvent } from '../../types';
 import { PlayerDetailView, type TrainingSession, type PlayerStats } from '../../components/PlayerDetailView';
+import { PlayerMatchList } from '../../components/players/PlayerMatchList';
 
 type Segment = 'plan' | 'stats' | 'health';
 const SEGMENTS: { value: Segment; label: string }[] = [
@@ -44,7 +47,10 @@ export default function PlayerProfileScreen() {
   const [allSessions, setAllSessions]     = useState<TrainingSession[]>([]);
   const [matchFilter, setMatchFilter]     = useState<MatchTypeFilter>('all');
   const [loading, setLoading]             = useState(true);
-  const [segment, setSegment]             = useState<Segment>('plan');
+  // Rubrique touchée par le joueur. Tant qu'il n'a rien choisi, la présence d'un plan décide.
+  const [chosen, setChosen]               = useState<Segment | null>(null);
+  const [hasPlan, setHasPlan]             = useState<boolean | null>(null);
+  const segment: Segment | null = chosen ?? (hasPlan === null ? null : hasPlan ? 'plan' : 'stats');
 
   const loadBaseData = useCallback(async () => {
     if (!player?.id) { setLoading(false); return; }
@@ -71,6 +77,17 @@ export default function PlayerProfileScreen() {
   }, [player?.id, activeSeason]);
 
   useEffect(() => { loadBaseData(); }, [loadBaseData]);
+
+  // Relu à chaque retour sur l'onglet : le staff peut partager un plan entre-temps.
+  useFocusEffect(useCallback(() => {
+    if (!player?.id || chosen || hasPlan) return;
+    let cancelled = false;
+    getMyPlan()
+      .then((plan) => { if (!cancelled) setHasPlan(plan !== null); })
+      // Plan illisible : « Mon plan » explique la panne et propose de réessayer.
+      .catch(() => { if (!cancelled) setHasPlan((known) => known ?? true); });
+    return () => { cancelled = true; };
+  }, [player?.id, chosen, hasPlan]));
 
   useEffect(() => {
     if (!player?.id || !teamId) return;
@@ -107,10 +124,10 @@ export default function PlayerProfileScreen() {
 
   return (
     <View style={styles.root}>
-      <ChipGroup label="Rubrique de ma fiche" options={SEGMENTS} value={segment} onChange={setSegment} style={styles.segments} />
+      <ChipGroup label="Rubrique de ma fiche" options={SEGMENTS} value={segment} onChange={setChosen} style={styles.segments} />
       {segment === 'plan' ? (
         <MyPlanPanel />
-      ) : loading ? (
+      ) : segment === null || loading ? (
         <View style={styles.loadingWrap}>
           <SkeletonDetail />
         </View>
@@ -131,6 +148,7 @@ export default function PlayerProfileScreen() {
       updatingTeamId={null}
       isManager={false}
       onMatchFilterChange={setMatchFilter}
+      matchListSlot={<PlayerMatchList playerId={player.id} teamId={teamId} filter={matchFilter} season={activeSeason} />}
     />
       )}
     </View>
