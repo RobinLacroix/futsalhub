@@ -17,6 +17,7 @@ export {
   GOAL_TYPES,
   PLAYER_ACTIONS,
   OPPONENT_ACTIONS,
+  POWER_PLAY_ACTIONS,
   STAT_COLUMNS,
   ALL_STAT_COLUMNS,
   RATING_DELTA_COLUMN,
@@ -60,6 +61,7 @@ export { useShotFlow } from './useShotFlow';
 export { useAdvancedMode } from './useAdvancedMode';
 export { ModeSwitch } from './ModeSwitch';
 export { ExpulsionBanner } from './ExpulsionBanner';
+export { PowerPlayBanner, askPowerPlay } from './PowerPlay';
 export { StatsTable, ScrollableStatsTable } from './StatsTable';
 export { MatchStatsPanel } from './MatchStatsPanel';
 export type { MatchStatsPanelProps, TeamStatsShape } from './MatchStatsPanel';

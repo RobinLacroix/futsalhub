@@ -184,6 +184,17 @@ export const OPPONENT_ACTIONS: {
 ];
 
 /**
+ * Jeu à 5. Hors des grilles de saisie : le bouton dédié et son bandeau écrivent
+ * ces actions. La liste sert aux libellés et à la correction après match.
+ */
+export const POWER_PLAY_ACTIONS: typeof OPPONENT_ACTIONS = [
+  { eventType: 'power_play_start', label: 'Début jeu à 5', short: '5v4 +', icon: 'people', tone: (c) => c.accent.default },
+  { eventType: 'power_play_end', label: 'Fin jeu à 5', short: '5v4 -', icon: 'people-outline', tone: (c) => c.accent.default },
+  { eventType: 'opponent_power_play_start', label: 'Début jeu à 5 adverse', short: '4v5 +', icon: 'people', tone: (c) => c.warning.default },
+  { eventType: 'opponent_power_play_end', label: 'Fin jeu à 5 adverse', short: '4v5 -', icon: 'people-outline', tone: (c) => c.warning.default },
+];
+
+/**
  * Colonnes du tableau de bilan. `flex` est indicatif : c'est l'écran qui décide
  * lesquelles il affiche, la tablette en montre plus que le téléphone.
  */

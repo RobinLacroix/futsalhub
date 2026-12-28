@@ -17,6 +17,7 @@ import { PlayingTimeTrendChart } from './analytics/PlayingTimeTrendChart';
 import { abbrevName, fmtTime, type PlayerStats } from './analytics/playerStats';
 import { useMatchAnalytics } from './analytics/MatchAnalyticsContext';
 import { buildPlayerStats, totalShots } from './analytics/aggregate';
+import { SeasonInsight } from './analytics/SeasonInsights';
 import { useIsTablet } from '../hooks/useIsTablet';
 import { PlayerIdentity } from './players/PlayerIdentity';
 import { PlayerPickerSheet } from './performance/PlayerPickerSheet';
@@ -536,6 +537,11 @@ export function AnalyticsView() {
     [allPlayers],
   );
 
+  const insightProps = useMemo(
+    () => ({ matches: [...filteredMatchIds].map(id => eventsByMatch[id] ?? []) }),
+    [filteredMatchIds, eventsByMatch],
+  );
+
   // ─── Empty states ──────────────────────────────────────────────────────────
 
   if (!activeTeamId || !activeTeam) {
@@ -839,6 +845,9 @@ export function AnalyticsView() {
                   eventsByMatch={eventsByMatch}
                   filteredMatchIds={filteredMatchIds}
                 />
+
+                <SectionHeader label="Jeu à 5" />
+                <SeasonInsight kind="powerPlay" {...insightProps} />
 
                 <ComboRankingTable allStats={allComboStats} playerById={playerByIdForRanking} />
 

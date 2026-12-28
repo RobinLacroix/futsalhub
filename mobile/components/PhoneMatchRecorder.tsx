@@ -57,6 +57,8 @@ import {
   useAdvancedMode,
   ModeSwitch,
   ExpulsionBanner,
+  PowerPlayBanner,
+  askPowerPlay,
   ScoreSheet,
   ScrollableStatsTable,
   PLAYER_ACTIONS,
@@ -414,6 +416,7 @@ export default function PhoneMatchRecorder({
           onComplete={setCompletingFor}
           onCancelCard={confirmCancelRed}
         />
+        <PowerPlayBanner recorder={r} />
 
         {/* Fautes et actions adverses partagent la place que les seules fautes
             occupaient : deux blocs empilés de 60 pt pour deux chiffres qui
@@ -508,6 +511,15 @@ export default function PhoneMatchRecorder({
               />
             </View>
 
+            {!r.powerPlay && (
+              <Button
+                label="Jeu à 5 (gardien volant)"
+                onPress={() => askPowerPlay(r)}
+                variant="secondary"
+                icon="people-outline"
+                block
+              />
+            )}
             {r.half === 1 && (
               <Button
                 label="Passer en 2e mi-temps"

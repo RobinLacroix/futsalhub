@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -16,6 +16,7 @@ import type { CoachEvaluation, MatchPlayerRating } from '../../../../types';
 import { ShotMap } from '../../../../components/recorder';
 import { MomentumChart } from '../../../../components/charts/MomentumChart';
 import { RotationChart } from '../../../../components/charts/RotationChart';
+import { PowerPlayTable, hasPowerPlay, type InsightColors } from '../../../../components/charts/MatchInsights';
 import { halfDurationsMinutes } from '../../../../lib/matchMomentum';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -73,6 +74,16 @@ const CARD_BG_OPAQUE = '#1A1A1C';
 const BORDER = 'rgba(255,255,255,0.08)';
 const TEXT = '#f9fafb';
 const MUTED = '#9ca3af';
+
+const INSIGHT_COLORS: InsightColors = {
+  text: TEXT,
+  muted: MUTED,
+  line: 'rgba(255,255,255,0.22)',
+  surface: CARD_BG_OPAQUE,
+  positive: '#10B981',
+  negative: '#EF4444',
+  accent: '#3B82F6',
+};
 
 const GOAL_COLORS: Record<string, string> = {
   offensive: AMBER,
@@ -266,6 +277,7 @@ export default function MatchReportScreen() {
 
   const [match, setMatch] = useState<MatchRow | null>(null);
   const [events, setEvents] = useState<EventRow[]>([]);
+  const matchEvents = useMemo(() => [events], [events]);
   const [players, setPlayers] = useState<PlayerRow[]>([]);
   const [teamName, setTeamName] = useState('');
   const [loading, setLoading] = useState(true);
@@ -636,6 +648,13 @@ export default function MatchReportScreen() {
             textColor={TEXT}
             mutedColor={MUTED}
           />
+        </View>
+      )}
+
+      {hasPowerPlay(matchEvents) && (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Jeu à 5</Text>
+          <PowerPlayTable matches={matchEvents} colors={INSIGHT_COLORS} />
         </View>
       )}
 

@@ -75,6 +75,7 @@ import {
   OPPONENT_ACTIONS,
   PAIRED_EVENT,
   PLAYER_ACTIONS,
+  POWER_PLAY_ACTIONS,
   RATING_MIN_EVENTS,
   emptyPlayerState,
   individualEventCount,
@@ -92,10 +93,12 @@ import {
   type Penalty,
 } from './expulsion';
 import type { LocatedEvent, ShotLocation } from '../../lib/shotLocation';
+import { POWER_PLAY, activePowerPlay, type PowerPlaySide } from '../../lib/matchInsights';
 
 const labelOf = (e: MatchEventType) =>
   PLAYER_ACTIONS.find((a) => a.eventType === e)?.label ??
   OPPONENT_ACTIONS.find((a) => a.eventType === e)?.label ??
+  POWER_PLAY_ACTIONS.find((a) => a.eventType === e)?.label ??
   'Action';
 
 /**
@@ -141,6 +144,9 @@ export interface EventMoment {
 
 /** Profondeur de la pile d'annulation. Au-delà, le coach passe par le bilan. */
 const UNDO_DEPTH = 12;
+
+/** Un jeu à 5 arrêté avant ce délai est annulé, pas enregistré. */
+const POWER_PLAY_MISTAP_SEC = 5;
 
 /**
  * Délai avant de signaler un chrono à l'arrêt, hors saisie d'action.
@@ -1091,6 +1097,26 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
     return last;
   }, [history, undoEvent]);
 
+  // ── Jeu à 5 ───────────────────────────────────────────────────────────────
+
+  // Déduit des actions saisies, donc retrouvé tel quel après une relance.
+  const powerPlay = useMemo(() => activePowerPlay(momentumEvents, half), [momentumEvents, half]);
+
+  const startPowerPlay = useCallback(
+    (side: PowerPlaySide) => {
+      if (!powerPlay) return recordEvent(POWER_PLAY[side].start, null);
+    },
+    [powerPlay, recordEvent]
+  );
+
+  const stopPowerPlay = useCallback(async () => {
+    if (!powerPlay) return;
+    const { start, end } = POWER_PLAY[powerPlay.side];
+    // Arrêté dans les secondes qui suivent : c'était une fausse manœuvre.
+    if (seconds - powerPlay.since < POWER_PLAY_MISTAP_SEC) await undoEvent(start, '', null);
+    else await recordEvent(end, null);
+  }, [powerPlay, seconds, undoEvent, recordEvent]);
+
   // ── Substitution ──────────────────────────────────────────────────────────
 
   const substitute = useCallback(
@@ -1165,6 +1191,7 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
   const nextHalf = useCallback(() => {
     haptics.tapMedium();
     setIsRunning(false);
+    stopPowerPlay();
     // Avancement live explicite : sert de nouvelle référence pour
     // `applyHalfSecondsIfMoreAdvanced`, sinon une restauration qui résout
     // après ce passage en 2ème MT pourrait comparer contre une ref restée à
@@ -1182,7 +1209,7 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
     setTimeoutUs(false);
     setTimeoutOpponent(false);
     resetSequences();
-  }, [seconds, foulsUs, foulsOpponent, resetSequences]);
+  }, [seconds, foulsUs, foulsOpponent, resetSequences, stopPowerPlay]);
 
   // ── Sauvegarde ────────────────────────────────────────────────────────────
 
@@ -1190,6 +1217,7 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
     if (!matchId) return false;
     setSaving(true);
     try {
+      await stopPowerPlay();
       const playerStats: Record<
         string,
         { goals: number; assists: number; yellow_cards: number; red_cards: number; time_played: number }
@@ -1229,6 +1257,7 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
     pastFoulsOpponent,
     playerStates,
     convoquedIds,
+    stopPowerPlay,
   ]);
 
   const selectMatch = useCallback((id: string) => {
@@ -1297,6 +1326,9 @@ export function useMatchRecorder({ initialMatchId, onMatchFinished }: UseMatchRe
     lastAction: history[0] ?? null,
     substitute,
     completeTeam,
+    powerPlay,
+    startPowerPlay,
+    stopPowerPlay,
     saveMatch,
   };
 }

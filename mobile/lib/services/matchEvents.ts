@@ -25,6 +25,10 @@ const MATCH_EVENT_TYPES_ALLOWED = new Set<MatchEventType>([
   'opponent_shot',
   'opponent_shot_on_target',
   'substitution',
+  'power_play_start',
+  'power_play_end',
+  'opponent_power_play_start',
+  'opponent_power_play_end',
 ]);
 
 function sanitizePlayersOnField(ids: string[]): string[] {

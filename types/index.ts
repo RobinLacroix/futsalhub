@@ -351,7 +351,11 @@ export type MatchEventType =
   | 'opponent_goal'
   | 'opponent_shot'
   | 'opponent_shot_on_target'
-  | 'substitution';
+  | 'substitution'
+  | 'power_play_start'
+  | 'power_play_end'
+  | 'opponent_power_play_start'
+  | 'opponent_power_play_end';
 
 export type GoalType = 'offensive' | 'transition' | 'cpa' | 'superiority';
 

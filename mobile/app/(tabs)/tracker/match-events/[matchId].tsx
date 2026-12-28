@@ -21,6 +21,7 @@ import {
   GOAL_TYPES,
   OPPONENT_ACTIONS,
   PLAYER_ACTIONS,
+  POWER_PLAY_ACTIONS,
   ShotPitch,
   playerDisplayName,
 } from '../../../../components/recorder';
@@ -33,9 +34,11 @@ import { isOpponentShot, isShot, type ShotMark } from '../../../../lib/shotLocat
 import { formatSeconds, parseMatchPlayers } from '../../../../utils/matchUtils';
 import type { Match, MatchEvent, MatchEventType, Player } from '../../../../types';
 
-const ACTIONS = [...PLAYER_ACTIONS, ...OPPONENT_ACTIONS];
+const ACTIONS = [...PLAYER_ACTIONS, ...OPPONENT_ACTIONS, ...POWER_PLAY_ACTIONS];
 const actionOf = (t: MatchEventType) => ACTIONS.find((a) => a.eventType === t);
-const isOpponent = (t: MatchEventType) => t.startsWith('opponent_');
+/** Action sans joueur : adverse, ou début / fin d'un jeu à 5. */
+const isTeamAction = (t: MatchEventType) =>
+  t.startsWith('opponent_') || POWER_PLAY_ACTIONS.some((a) => a.eventType === t);
 const isGoal = (t: MatchEventType) => t === 'goal' || t === 'opponent_goal';
 const NO_PLAYER = 'none';
 
@@ -148,7 +151,7 @@ export default function MatchEventsScreen() {
     run(target === 'new' ? null : target, {
       ...rest,
       match_time_seconds: seconds,
-      player_id: isOpponent(type) ? null : form.player_id,
+      player_id: isTeamAction(type) ? null : form.player_id,
       goal_type: isGoal(type) ? form.goal_type : null,
       location_x: isShot(type) ? form.location_x : null,
       location_y: isShot(type) ? form.location_y : null,
@@ -290,7 +293,7 @@ export default function MatchEventsScreen() {
           returnKeyType="done"
         />
 
-        {!isOpponent(type) && (
+        {!isTeamAction(type) && (
           <Field label="Joueur">
             <ChipGroup
               label="Joueur"

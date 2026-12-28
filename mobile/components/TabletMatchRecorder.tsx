@@ -55,6 +55,8 @@ import {
   useAdvancedMode,
   ModeSwitch,
   ExpulsionBanner,
+  PowerPlayBanner,
+  askPowerPlay,
   SubstitutionSheet,
   ScoreSheet,
   StatsTable,
@@ -491,6 +493,7 @@ export default function TabletMatchRecorder({
           onComplete={setCompletingFor}
           onCancelCard={confirmCancelRed}
         />
+        <PowerPlayBanner recorder={r} />
       </View>
 
       {view === 'saisie' ? (
@@ -499,7 +502,7 @@ export default function TabletMatchRecorder({
               de match s'y installent, à coût vertical nul. Elles ne tenaient
               plus dans le bandeau sidebar déployée. */}
           <View style={s.sectionRow}>
-            <Text variant="caption" tone="secondary" weight="700" style={s.flex}>
+            <Text variant="caption" tone="secondary" weight="700" style={s.sectionHint}>
               Sur le terrain — touchez une action, appui long pour l'annuler
             </Text>
             <ModeSwitch advanced={advanced} onToggle={toggleAdvanced} />
@@ -515,6 +518,19 @@ export default function TabletMatchRecorder({
               used={r.timeoutOpponent}
               onToggle={() => r.setTimeoutOpponent((v) => !v)}
             />
+            {!r.powerPlay && (
+              <Pressable
+                onPress={() => askPowerPlay(r)}
+                style={({ pressed }) => [s.timeout, pressed && s.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel="Lancer un jeu à 5, gardien volant"
+              >
+                <Ionicons name="people-outline" size={14} color={c.text.secondary} />
+                <Text variant="caption" weight="600" tone="secondary">
+                  Jeu à 5
+                </Text>
+              </Pressable>
+            )}
             {r.half === 1 && (
               <Pressable
                 onPress={confirmNextHalf}
@@ -810,7 +826,9 @@ const useStyles = makeStyles((t) => ({
 
 
   body: { paddingHorizontal: t.space.sm, paddingTop: t.space.sm, paddingBottom: t.space.xxl, gap: t.space.sm },
-  sectionRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
+  sectionRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm },
+  // Passe sur sa propre ligne quand les commandes ne lui laissent plus 240 pt.
+  sectionHint: { flex: 1, minWidth: 240 },
   timeout: {
     minHeight: 32,
     flexDirection: 'row',
