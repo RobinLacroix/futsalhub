@@ -6,11 +6,11 @@ import { getSchematicsByIds } from '../services/schematicsService';
 import type { SessionBlock, SessionMeta } from '../services/sessionsService';
 import type { TrainingProcedureRecord } from '../services/trainingProceduresService';
 import { creerMoteur } from './renderCore';
-import { buildSessionSheetHtml, dateDeLaFiche, schemaEnTexte } from './sessionSheetHtml';
+import { buildSessionSheetHtml, dateDeLaFiche, nomDuFichier, schemaEnTexte, type ModeleFiche } from './sessionSheetHtml';
 import { SvgTexte, documentSvg } from './svgTexte';
 
-/** A4 paysage, en points. */
-const A4 = { width: 842, height: 595 };
+/** A4, en points. */
+const A4 = { paysage: { width: 842, height: 595 }, portrait: { width: 595, height: 842 } };
 
 export interface ExportSessionInput {
   clubId: string;
@@ -35,7 +35,7 @@ async function chargerImpression() {
 }
 
 /** Fiche PDF de la séance, proposée dans la feuille de partage (AirDrop, Fichiers, impression...). */
-export async function exportSessionPdf(input: ExportSessionInput): Promise<void> {
+export async function exportSessionPdf(input: ExportSessionInput, modele: ModeleFiche): Promise<void> {
   const Print = await chargerImpression();
 
   const procedureDe = (b: SessionBlock) => (b.procedureId ? input.procedureById.get(b.procedureId) ?? null : null);
@@ -57,12 +57,11 @@ export async function exportSessionPdf(input: ExportSessionInput): Promise<void>
       const drill = procedure?.schematic_id ? drillById.get(procedure.schematic_id) : null;
       return { ...b, procedure, schema: schemaEnTexte(drill, moteur, new SvgTexte('svg')) ?? procedure?.image_url ?? null };
     }),
-  });
+  }, modele);
 
   // textZoom : sans lui, Android applique la taille de texte du téléphone et la fiche déborde.
-  const { uri } = await Print.printToFileAsync({ html, ...A4, textZoom: 100 });
-  const slug = nom.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase();
-  const fichier = `${FileSystem.cacheDirectory}seance-${slug}.pdf`;
+  const { uri } = await Print.printToFileAsync({ html, ...A4[modele], textZoom: 100 });
+  const fichier = `${FileSystem.cacheDirectory}${nomDuFichier(nom, modele)}`;
   await FileSystem.deleteAsync(fichier, { idempotent: true });
   await FileSystem.moveAsync({ from: uri, to: fichier });
   await Sharing.shareAsync(fichier, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: nom });

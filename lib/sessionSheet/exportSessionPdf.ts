@@ -2,7 +2,8 @@ import { clubsService } from '@/lib/services/clubsService';
 import { schematicsService } from '@/lib/services/schematicsService';
 import type { SessionBlock, SessionMeta } from '@/lib/services/sessionsService';
 import type { TrainingProcedureRecord } from '@/lib/services/trainingProceduresService';
-import { buildSessionSheetHtml, dateDeLaFiche, schemaEnTexte, type MoteurSchema } from './sessionSheetHtml';
+import { htmlEnPdf } from './htmlToPdf';
+import { buildSessionSheetHtml, dateDeLaFiche, nomDuFichier, schemaEnTexte, type ModeleFiche, type MoteurSchema } from './sessionSheetHtml';
 
 export interface ExportSessionInput {
   clubId: string;
@@ -14,14 +15,8 @@ export interface ExportSessionInput {
   date: string | Date | null;
 }
 
-/**
- * Fiche PDF de la séance : écrit la fiche dans `fenetre` puis ouvre l'impression
- * du navigateur (« Enregistrer au format PDF »).
- *
- * `fenetre` est ouverte par l'appelant dans le clic lui-même : après un `await`,
- * le navigateur la bloquerait comme pop-up.
- */
-export async function exportSessionPdf(input: ExportSessionInput, fenetre: Window): Promise<void> {
+/** Télécharge la fiche PDF de la séance, au modèle choisi. */
+export async function exportSessionPdf(input: ExportSessionInput, modele: ModeleFiche): Promise<void> {
   const moteur = window.DrillRender as MoteurSchema<SVGSVGElement> | undefined;
   if (!moteur) throw new Error('Le moteur de schémas n’est pas encore chargé. Réessaie dans un instant.');
 
@@ -33,8 +28,9 @@ export async function exportSessionPdf(input: ExportSessionInput, fenetre: Windo
   ]);
   const drillById = new Map(schemas.map((s) => [s.id, s.data as unknown]));
 
+  const nom = input.name.trim() || 'Séance';
   const html = buildSessionSheetHtml({
-    name: input.name.trim() || 'Séance',
+    name: nom,
     meta: input.meta,
     club: club?.name,
     logo: club?.logo_url,
@@ -46,14 +42,8 @@ export async function exportSessionPdf(input: ExportSessionInput, fenetre: Windo
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       return { ...b, procedure, schema: schemaEnTexte(drill, moteur, svg) ?? procedure?.image_url ?? null };
     }),
-  });
+  }, modele);
 
-  if (fenetre.closed) return;
-  fenetre.document.open();
-  fenetre.document.write(html);
-  fenetre.document.close();
-  // Une image qui ne charge pas (logo supprimé) ne doit pas bloquer l'export.
-  await Promise.all(Array.from(fenetre.document.images).map((img) => img.decode().catch(() => undefined)));
-  fenetre.focus();
-  fenetre.print();
+  const pdf = await htmlEnPdf(html, modele === 'portrait' ? { w: 210, h: 297 } : { w: 297, h: 210 });
+  pdf.save(nomDuFichier(nom, modele));
 }

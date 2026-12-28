@@ -11,6 +11,7 @@ import { ProcedurePickerSheet } from '../../../components/training/ProcedurePick
 import { SessionTimeline } from '../../../components/tactics/SessionTimeline';
 import { SessionBlockCard } from '../../../components/tactics/SessionBlockCard';
 import { AddBlockSheet } from '../../../components/tactics/AddBlockSheet';
+import { ExportPdfSheet } from '../../../components/tactics/ExportPdfSheet';
 import { AttachTrainingSheet } from '../../../components/tactics/AttachTrainingSheet';
 import { buildDefaultBlocks, newBlock } from '../../../lib/tactics/sessionBlocks';
 import {
@@ -25,7 +26,7 @@ import { getProceduresByClub, type TrainingProcedureRecord } from '../../../lib/
 import { getTrainingsByTeamIds, setTrainingSession } from '../../../lib/services/trainings';
 import { getTeamsByClubId } from '../../../lib/services/teams';
 import { exportSessionPdf } from '../../../lib/sessionSheet/exportSessionPdf';
-import { entrainementDeLaFiche } from '../../../lib/sessionSheet/sessionSheetHtml';
+import { entrainementDeLaFiche, type ModeleFiche } from '../../../lib/sessionSheet/sessionSheetHtml';
 import type { Training } from '../../../types';
 
 const PHASE_OPTIONS: readonly ChipOption<LearningPhase | ''>[] = [
@@ -71,6 +72,7 @@ export default function SessionEditorScreen() {
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [pickerForBlock, setPickerForBlock] = useState<string | null>(null);
   const [addBlockOpen, setAddBlockOpen] = useState(false);
   const [attachOpen, setAttachOpen] = useState(false);
@@ -211,10 +213,12 @@ export default function SessionEditorScreen() {
   }, [activeTeam?.club_id, name, meta, blocks, recordId, totalMin, isNew, router]);
 
   // Exporte ce qui est à l'écran, même non enregistré.
-  const handleExport = useCallback(async () => {
+  const handleExport = useCallback(async (modele: ModeleFiche) => {
     if (!activeTeam?.club_id) return;
     setExporting(true);
     try {
+      // iOS n'ouvre pas le partage tant que la feuille du choix n'est pas refermée.
+      await new Promise((r) => setTimeout(r, 450));
       const training = entrainementDeLaFiche(attachedTrainings);
       await exportSessionPdf({
         clubId: activeTeam.club_id,
@@ -224,7 +228,7 @@ export default function SessionEditorScreen() {
         procedureById,
         team: training ? teamNameById.get(training.team_id || '') ?? null : null,
         date: training?.date ?? null,
-      });
+      }, modele);
     } catch (err) {
       Alert.alert('Export impossible', err instanceof Error ? err.message : 'Échec de l’export PDF');
     } finally {
@@ -336,7 +340,7 @@ export default function SessionEditorScreen() {
           { paddingBottom: Math.max(insets.bottom, theme.space.md), maxWidth: isTablet ? LAYOUT.MAX_CONTENT_WIDTH : undefined },
         ]}
       >
-        <Button label="Exporter en PDF" icon="document-outline" variant="secondary" onPress={handleExport} loading={exporting} disabled={exporting || blocks.length === 0} block />
+        <Button label="Exporter en PDF" icon="document-outline" variant="secondary" onPress={() => setExportOpen(true)} loading={exporting} disabled={exporting || blocks.length === 0} block />
         <Button label={justSaved ? 'Enregistré ✓' : 'Enregistrer'} onPress={handleSave} loading={saving} disabled={saving} block />
       </View>
 
@@ -350,6 +354,8 @@ export default function SessionEditorScreen() {
       />
 
       <AddBlockSheet visible={addBlockOpen} onClose={() => setAddBlockOpen(false)} onAdd={addBlock} />
+
+      <ExportPdfSheet visible={exportOpen} onClose={() => setExportOpen(false)} onExport={handleExport} />
 
       <AttachTrainingSheet
         visible={attachOpen}

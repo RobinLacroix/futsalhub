@@ -1,15 +1,17 @@
 // GÉNÉRÉ par mobile/scripts/sync-session-sheet.mjs depuis lib/sessionSheet/sessionSheetHtml.ts. Ne pas modifier.
 /**
- * Fiche de séance -> HTML A4 paysage : une page jusqu'à 5 procédés, deux à partir de 6.
+ * Fiche de séance -> HTML A4, en deux modèles :
+ * - paysage : la séance en colonnes, à projeter ou afficher. Une page jusqu'à 5 procédés, deux à partir de 6.
+ * - portrait : la fiche complète, un procédé par rangée, schéma à gauche. Une page si le texte reste lisible, sinon plusieurs : rien n'est coupé.
  *
  * Fonctions pures, sans DOM ni dépendance. SOURCE UNIQUE : ce fichier est copié tel
  * quel dans mobile/lib/sessionSheet/ par `node mobile/scripts/sync-session-sheet.mjs`.
  * Ne jamais modifier la copie mobile.
  *
- * Toutes les colonnes ont la même largeur, même vides. Un échauffement simple
+ * Paysage : toutes les colonnes ont la même largeur, même vides. Un échauffement simple
  * (ni schéma ni texte : mobilité, routine) va dans le bandeau, pas en colonne.
  *
- * Tenir dans la page : la taille du texte se règle procédé par procédé, entre
+ * Tenir dans la page (paysage) : la taille du texte se règle procédé par procédé, entre
  * POLICE.max et POLICE.min. Si ça ne suffit pas, on réduit les schémas et les
  * évolutions, et seulement ensuite on retire les dernières phrases des règles
  * (mention « Suite dans l'appli »).
@@ -49,6 +51,8 @@ export interface SessionSheet {
   accent?: string;
 }
 
+export type ModeleFiche = 'paysage' | 'portrait';
+
 interface Bloc {
   type: string; duration: number; schema: string | null; titre: string; infos: string;
   but: string; butSuite: string[]; regles: string[]; points: string[]; consignes: string[];
@@ -80,16 +84,16 @@ function retirerPhrase(regles: string[]): string[] {
   return phrases.length > 1 ? [...reste, phrases.slice(0, -1).join(' ')] : reste;
 }
 
-function prepare(block: SheetBlock, debut: number): Bloc {
+function prepare(block: SheetBlock, debut: number, max = MAX): Bloc {
   const p: SheetProcedure = block.procedure || {};
   const plus = lines(p.variables_plus);
   const moins = lines(p.variables_moins);
-  const nbMoins = Math.min(moins.length, plus.length ? 1 : MAX.evolutions);
+  const nbMoins = Math.min(moins.length, plus.length && max === MAX ? 1 : max.evolutions);
   const evolutions: [string, string][] = [
-    ...plus.slice(0, MAX.evolutions - nbMoins).map((t): [string, string] => ['+', t]),
+    ...plus.slice(0, max.evolutions - nbMoins).map((t): [string, string] => ['+', t]),
     ...moins.slice(0, nbMoins).map((t): [string, string] => ['−', t]),
   ];
-  if (!evolutions.length) lines(p.variants).slice(0, MAX.evolutions).forEach((t) => evolutions.push(['+', t]));
+  if (!evolutions.length) lines(p.variants).slice(0, max.evolutions).forEach((t) => evolutions.push(['+', t]));
   // L'objectif du procédé reste le but. L'intention du bloc, propre à la séance, passe en consigne.
   const intention = lines(block.intentionPedagogique);
   const objectifs = lines(p.objectives);
@@ -101,8 +105,8 @@ function prepare(block: SheetBlock, debut: number): Bloc {
     but: buts[0] || '',
     butSuite: buts.slice(1),
     regles: lines(p.instructions),
-    points: lines(p.scoring).slice(0, MAX.points),
-    consignes: [...(objectifs.length ? intention : []), ...lines(p.comportements?.length ? p.comportements : p.corrections)].slice(0, MAX.consignes),
+    points: lines(p.scoring).slice(0, max.points),
+    consignes: [...(objectifs.length ? intention : []), ...lines(p.comportements?.length ? p.comportements : p.corrections)].slice(0, max.consignes),
     evolutions, coupe: false, simple: false, pt: POLICE.max, debut, numero: 0,
   };
   b.simple = b.type === 'Echauffement'
@@ -261,6 +265,12 @@ export function schemaEnTexte<Svg extends { outerHTML: string }>(source: unknown
   return svg.outerHTML;
 }
 
+/** « seance-22-09-animer-en-4-0-portrait.pdf » */
+export function nomDuFichier(nom: string, modele: ModeleFiche): string {
+  const slug = nom.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase();
+  return `seance-${slug ? `${slug}-` : ''}${modele}.pdf`;
+}
+
 /** « Mer. 23/09 » */
 export function dateDeLaFiche(date: string | Date | null | undefined): string | null {
   if (!date) return null;
@@ -278,6 +288,12 @@ export function entrainementDeLaFiche<T extends { date: string | Date }>(rattach
 // --- rendu ------------------------------------------------------------------
 const puces = (items: string[]) => `<ul>${items.map((i) => `<li${/^\d+[.)]\s/.test(i) ? ' class="etape"' : ''}>${esc(i)}</li>`).join('')}</ul>`;
 const section = (label: string, html: string) => (html ? `<h3>${label}</h3>${html}` : '');
+const visuelHtml = (schema: string | null) => (!schema ? '' : schema.trim().startsWith('<svg') ? schema : `<img src="${esc(schema)}" alt="">`);
+const reglesHtml = (b: Bloc) => section('But', b.but ? `<p class="but">${esc(b.but)}</p>${b.butSuite.length ? puces(b.butSuite) : ''}` : '')
+  + (b.regles.length || !b.but ? `<h3>Organisation et règles</h3>${puces(b.regles)}` : '')
+  + section('Points', b.points.length ? puces(b.points) : '')
+  + (b.coupe ? '<p class="suite">Suite dans l\'appli</p>' : '');
+const evolutionsHtml = (b: Bloc) => `<h3>Évolution</h3><ul>${b.evolutions.map(([s, e]) => `<li class="signe"><b>${s}</b>${esc(e)}</li>`).join('')}</ul>`;
 
 function grilleHtml(blocks: Bloc[], { colonnes, largeur, pt, hSchema }: { colonnes: number; largeur: number; pt: number; hSchema: number }): string {
   const avecSchema = blocks.some((b) => b.schema);
@@ -285,54 +301,25 @@ function grilleHtml(blocks: Bloc[], { colonnes, largeur, pt, hSchema }: { colonn
   const evolutions = blocks.some((b) => b.evolutions.length);
   const cellules = blocks.map((b, i) => {
     const cell = (row: number, cls: string, html: string, fin?: number, corps?: number) => `<div class="${cls}" style="grid-column:${i + 1};grid-row:${row}${fin ? ` / ${fin}` : ''}${corps ? `;font-size:${corps.toFixed(1)}pt` : ''}">${html}</div>`;
-    const visuel = !b.schema ? '' : b.schema.trim().startsWith('<svg') ? b.schema : `<img src="${esc(b.schema)}" alt="">`;
+    const visuel = visuelHtml(b.schema);
     const out = [cell(1, `bandeau${b.type === 'Situation' ? ' coeur' : ''}`,
       `<div class="ligne"><small>${b.numero}. ${TYPES[b.type] || ''}</small><b>${b.duration}'</b></div><h2>${esc(b.titre)}</h2><p>${b.infos ? `${esc(b.infos)} · ` : ''}<em>${b.debut}' à ${b.debut + b.duration}'</em></p>`)];
     if (visuel) out.push(cell(2, 'schema', visuel));
     // Sans schéma, le texte récupère la hauteur du dessin.
-    out.push(cell(visuel || !avecSchema ? 3 : 2, 'regles',
-      section('But', b.but ? `<p class="but">${esc(b.but)}</p>${b.butSuite.length ? puces(b.butSuite) : ''}` : '')
-      + (b.regles.length || !b.but ? `<h3>Organisation et règles</h3>${puces(b.regles)}` : '')
-      + section('Points', b.points.length ? puces(b.points) : '')
-      + (b.coupe ? '<p class="suite">Suite dans l\'appli</p>' : ''), 4, b.pt));
+    out.push(cell(visuel || !avecSchema ? 3 : 2, 'regles', reglesHtml(b), 4, b.pt));
     if (consignes) out.push(cell(4, 'consignes', `<h3>Consignes</h3>${puces(b.consignes)}`));
-    if (evolutions) out.push(cell(consignes ? 5 : 4, 'evolution', `<h3>Évolution</h3><ul>${b.evolutions.map(([s, e]) => `<li class="signe"><b>${s}</b>${esc(e)}</li>`).join('')}</ul>`));
+    if (evolutions) out.push(cell(consignes ? 5 : 4, 'evolution', evolutionsHtml(b)));
     return out.join('');
   }).join('\n');
   const rangs = ['auto', avecSchema ? `${hSchema.toFixed(1)}mm` : '0', '1fr', consignes && 'auto', evolutions && 'auto'].filter(Boolean).join(' ');
   return `<div class="grille" style="font-size:${pt.toFixed(1)}pt;grid-template-columns:repeat(${colonnes},${largeur.toFixed(2)}mm);grid-template-rows:${rangs}">${cellules}</div>`;
 }
 
-export function buildSessionSheetHtml({ name, meta, blocks: source, club, team, date, logo, accent = '#F6C52E' }: SessionSheet): string {
-  let t = 0;
-  const tous = source.map((b) => { const p = prepare(b, t); t += p.duration; return p; });
-  const simples = tous.filter((b) => b.simple);
-  const procedes = tous.filter((b) => !b.simple);
-  procedes.forEach((b, i) => { b.numero = i + 1; });
+const BILAN = '<div class="bilan"><span>RPE ressenti ……… / 10</span><span>À reprendre</span><i></i></div>';
 
-  const { pages, colonnes, largeur } = repartir(procedes);
-  const hTete = 17 + (meta.objectif ? 3.4 + nbLignes(meta.objectif, 232, 12, true) * 5.3 : 0);
-  const ajustements = pages.map((blocks, i) => ajuster(blocks, largeur,
-    blocks.some((b) => b.schema) ? Math.min(46, largeur * 0.552) : 0, hTete + (i === pages.length - 1 ? 5 + GAP : 0)));
-  // Mêmes consignes et mêmes schémas d'une page à l'autre.
-  const pt = Math.min(...ajustements.map((a) => a.pt));
-  const hSchema = Math.min(...ajustements.map((a) => a.hSchema).filter(Boolean), 46);
-
-  const chiffres = [...simples.map((b): [string, string] => [b.titre, `${b.duration}'`]), ['Date', date], ['Effectif', meta.effectif], ['Durée totale', `${t}'`]]
-    .filter(([, v]) => v).map(([k, v]) => `<div><small>${esc(k)}</small><b>${esc(v)}</b></div>`).join('');
-  const reperes = [['Principe', meta.principe], ['Moyen', meta.moyen], ['Thème', meta.theme]]
-    .filter(([, v]) => v).map(([k, v]) => `<span><i>${k}</i> ${esc(v)}</span>`).join('');
-  const tete = (i: number) => `<div class="tete"><div class="haut">${logo ? `<img src="${esc(logo)}" alt="">` : ''}<div class="nom"><h1>${esc(name)}</h1><p>${[club, team].filter(Boolean).map(esc).join(' · ')}${reperes}</p></div><div class="chiffres">${chiffres}${pages.length > 1 ? `<div><small>Page</small><b>${i + 1}/${pages.length}</b></div>` : ''}</div></div>
-${meta.objectif ? `<div class="objectif"><small>Objectif de la séance</small><div>${esc(meta.objectif)}</div></div>` : ''}</div>`;
-  const bilan = '<div class="bilan"><span>RPE ressenti ……… / 10</span><span>À reprendre</span><i></i></div>';
-
-  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${name.replace(/[<>&]/g, ' ')}</title><style>
-/* Marge portée par .page : l'impression iOS ignore celle de @page. */
-@page{size:A4 landscape;margin:0}
-*{box-sizing:border-box;margin:0;padding:0}
-:root{--or:${accent};--noir:#141414;--gris:#585858}
+const STYLE = `*{box-sizing:border-box;margin:0;padding:0}
+:root{--or:#F6C52E;--noir:#141414;--gris:#585858}
 body{font:9pt/1.28 "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--noir);-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.page{width:${PAGE.w + 2 * MARGE}mm;height:${PAGE.h + 2 * MARGE - 0.5}mm;padding:${MARGE}mm;display:flex;flex-direction:column;gap:${GAP}mm;overflow:hidden}
 .page+.page{break-before:page;page-break-before:always}
 small,i,em{font-style:normal}
 .tete{border-radius:1.5mm;overflow:hidden;flex:none}
@@ -361,7 +348,175 @@ li::before{content:"";position:absolute;left:.2mm;top:.5em;width:1mm;height:1mm;
 .etape::before,.signe::before{display:none}.signe b{position:absolute;left:0}
 .suite{font-size:7pt;color:var(--gris);margin-top:.6mm}
 .bilan{flex:none;display:flex;align-items:flex-end;gap:5mm;font-size:8pt;font-weight:600;height:5mm}.bilan i{flex:1;border-bottom:.3mm solid var(--gris)}
-</style></head><body>${pages.map((blocks, i) => `<div class="page">${tete(i)}
+.carte{flex:none}
+.carte .bandeau{border-radius:1.2mm 1.2mm 0 0;display:flex;align-items:baseline;gap:2.5mm;padding:.7mm 2.5mm}
+.carte h2{flex:1;font-size:11pt;text-wrap:wrap}.carte .bandeau small{font-size:7.5pt;color:#c9c9c9;white-space:nowrap}.carte .coeur small{color:#3b3000}
+.carte .bandeau b{font-size:12pt;line-height:1.1}
+.corps{display:flex;flex-wrap:wrap;gap:0 2.5mm;background:#f2f2f2;border-radius:0 0 1.2mm 1.2mm;padding:1.7mm 2mm}
+.corps>div{flex:none}.corps>.texte{flex:1;min-width:0}.corps>.consignes{flex:0 0 100%;margin-top:1.4mm}
+.corps .consignes,.corps .evolution{border-radius:1mm}.corps .evolution{background:#fff}.schema+.consignes{margin-top:1.4mm}
+.duo{display:flex;gap:2mm;margin-top:1.4mm}.duo>div{flex:1;min-width:0}
+.page.portrait{gap:1.6mm}.portrait .haut{height:auto;padding:2mm 4mm}.portrait h1{font-size:14pt;line-height:1.15}.portrait .nom p{margin-top:.3mm}
+.reperes{background:var(--noir);color:#fff;margin-top:-.3mm;padding:.3mm 4mm 1.8mm;font-size:8pt;font-weight:600}.reperes span{margin-right:5mm}.reperes i{color:var(--or);font-weight:500}
+.rappel{display:flex;justify-content:space-between;gap:4mm;background:var(--noir);color:#fff;padding:1.4mm 4mm;font-size:9pt;font-weight:600;white-space:nowrap}
+.rappel span:first-child{overflow:hidden;text-overflow:ellipsis}
+.portrait .bilan{margin-top:auto}
+`;
+
+/** Marge portée par .page : l'impression iOS ignore celle de @page. */
+const pageHtml = (titre: string, page: { w: number; h: number }, accent: string | undefined, pages: string[]) => `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${titre.replace(/[<>&]/g, ' ')}</title><style>
+@page{size:A4 ${page.w > page.h ? 'landscape' : 'portrait'};margin:0}
+${STYLE}.page{width:${page.w + 2 * MARGE}mm;height:${page.h + 2 * MARGE - 0.5}mm;padding:${MARGE}mm;display:flex;flex-direction:column;gap:${GAP}mm;overflow:hidden}
+${accent ? `:root{--or:${accent}}` : ''}</style></head><body>${pages.join('\n')}</body></html>`;
+
+function fichePaysage({ name, meta, blocks: source, club, team, date, logo, accent }: SessionSheet): string {
+  let t = 0;
+  const tous = source.map((b) => { const p = prepare(b, t); t += p.duration; return p; });
+  const simples = tous.filter((b) => b.simple);
+  const procedes = tous.filter((b) => !b.simple);
+  procedes.forEach((b, i) => { b.numero = i + 1; });
+
+  const { pages, colonnes, largeur } = repartir(procedes);
+  const hTete = 17 + (meta.objectif ? 3.4 + nbLignes(meta.objectif, 232, 12, true) * 5.3 : 0);
+  const ajustements = pages.map((blocks, i) => ajuster(blocks, largeur,
+    blocks.some((b) => b.schema) ? Math.min(46, largeur * 0.552) : 0, hTete + (i === pages.length - 1 ? 5 + GAP : 0)));
+  // Mêmes consignes et mêmes schémas d'une page à l'autre.
+  const pt = Math.min(...ajustements.map((a) => a.pt));
+  const hSchema = Math.min(...ajustements.map((a) => a.hSchema).filter(Boolean), 46);
+
+  const chiffres = [...simples.map((b): [string, string] => [b.titre, `${b.duration}'`]), ['Date', date], ['Effectif', meta.effectif], ['Durée totale', `${t}'`]]
+    .filter(([, v]) => v).map(([k, v]) => `<div><small>${esc(k)}</small><b>${esc(v)}</b></div>`).join('');
+  const reperes = [['Principe', meta.principe], ['Moyen', meta.moyen], ['Thème', meta.theme]]
+    .filter(([, v]) => v).map(([k, v]) => `<span><i>${k}</i> ${esc(v)}</span>`).join('');
+  const tete = (i: number) => `<div class="tete"><div class="haut">${logo ? `<img src="${esc(logo)}" alt="">` : ''}<div class="nom"><h1>${esc(name)}</h1><p>${[club, team].filter(Boolean).map(esc).join(' · ')}${reperes}</p></div><div class="chiffres">${chiffres}${pages.length > 1 ? `<div><small>Page</small><b>${i + 1}/${pages.length}</b></div>` : ''}</div></div>
+${meta.objectif ? `<div class="objectif"><small>Objectif de la séance</small><div>${esc(meta.objectif)}</div></div>` : ''}</div>`;
+
+  return pageHtml(name, PAGE, accent, pages.map((blocks, i) => `<div class="page">${tete(i)}
 ${grilleHtml(blocks, { colonnes, largeur, pt, hSchema })}
-${i === pages.length - 1 ? bilan : ''}</div>`).join('\n')}</body></html>`;
+${i === pages.length - 1 ? BILAN : ''}</div>`));
+}
+
+// --- modèle portrait --------------------------------------------------------
+const PORTRAIT = { w: 194, h: 281 };
+/** Espace entre deux procédés, en mm. */
+const ECART = 1.6;
+/** Tout le contenu du procédé : le portrait ajoute une page plutôt que de couper. */
+const TOUT = { consignes: 99, points: 99, evolutions: 99 };
+/** Largeur du schéma, en mm. Le terrain fait 20 x 40 m plus la marge : hauteur = 0,552 x largeur. */
+const SCHEMA = { max: 103, min: 53, ratio: 0.552 };
+/** Bloc sans contenu : place gardée pour écrire à la main. */
+const vide = (b: Bloc) => !b.but && !b.regles.length && !b.schema;
+const H_VIDE = 7;
+
+type PlaceConsignes = 'gauche' | 'droite' | 'bande';
+
+/**
+ * Rangée : bandeau, puis schéma à gauche et règles à droite. Les consignes vont sous le schéma,
+ * à droite avec les évolutions, ou en bande sur toute la largeur : la place la moins haute.
+ */
+function mesurer(b: Bloc, pt: number, wSchema: number): { h: number; place: PlaceConsignes } {
+  const encadre = (items: string[], mm: number, marges = 2.4) => (items.length ? marges + H3 + hLignes(items, mm - COTES - PUCE, pt) : 0);
+  const evolutions = b.evolutions.map((e) => e[1]);
+  const hSchema = b.schema ? wSchema * SCHEMA.ratio : 0;
+  const corps = (place: PlaceConsignes) => {
+    const w = PORTRAIT.w - 4 - (b.schema ? wSchema + 2.5 : 0);
+    const aDroite = place === 'droite';
+    const wDuo = aDroite && b.consignes.length && evolutions.length ? (w - 2) / 2 : w;
+    const bas = Math.max(aDroite ? encadre(b.consignes, wDuo) : 0, encadre(evolutions, wDuo, 2.8));
+    // hRegles compte les marges intérieures de la case paysage (3 mm de haut, 4 mm de large), absentes ici.
+    const droite = hRegles(b, w + COTES, pt) - 3 + (b.regles.length || b.but ? 0 : H3) + (bas ? bas + 1.4 : 0);
+    const gauche = hSchema + (place === 'gauche' ? 1.4 + encadre(b.consignes, wSchema) : 0);
+    return Math.max(droite, gauche, vide(b) ? H_VIDE : 0) + (place === 'bande' ? 1.4 + encadre(b.consignes, PORTRAIT.w - 4) : 0);
+  };
+  const places: PlaceConsignes[] = b.schema && b.consignes.length ? ['gauche', 'droite', 'bande'] : ['droite'];
+  const choix = places.map((place) => ({ place, h: corps(place) })).reduce((x, y) => (y.h < x.h - 0.01 ? y : x));
+  const titre = nbLignes(b.titre, PORTRAIT.w - 10 - largeurInfos(b), 11, true) * 4.9;
+  return { h: 1.4 + titre + 3.4 + choix.h, place: choix.place };
+}
+const hCarte = (b: Bloc, pt: number, wSchema: number) => mesurer(b, pt, wSchema).h;
+const infosPortrait = (b: Bloc) => [b.infos, `${b.debut}' à ${b.debut + b.duration}'`].filter(Boolean).join(' · ');
+const largeurInfos = (b: Bloc) => 1.05 * PT * (largeur(`${b.numero}. ${TYPES[b.type] || ''}${infosPortrait(b)}`) * 7.5 + largeur(`${b.duration}'`) * 12) + 5;
+
+/** Répartit les rangées sur `places.length` pages en équilibrant le remplissage, ou null si ça ne tient pas. */
+function repartirRangees(hauteurs: number[], places: number[]): number[] | null {
+  let meilleur: { cout: number; tailles: number[] } | null = null;
+  const essayer = (debut: number, page: number, cout: number, tailles: number[]) => {
+    if (page === places.length) {
+      if (debut === hauteurs.length && (!meilleur || cout < meilleur.cout)) meilleur = { cout, tailles };
+      return;
+    }
+    let h = 0;
+    for (let n = 1; debut + n <= hauteurs.length; n += 1) {
+      h += hauteurs[debut + n - 1] + ECART;
+      if (h > places[page]) return;
+      essayer(debut + n, page + 1, Math.max(cout, h / places[page]), [...tailles, n]);
+    }
+  };
+  essayer(0, 0, 0, []);
+  return (meilleur as { tailles: number[] } | null)?.tailles ?? null;
+}
+
+function fichePortrait({ name, meta, blocks: source, club, team, date, logo, accent }: SessionSheet): string {
+  let t = 0;
+  const tous = source.map((b) => { const p = prepare(b, t, TOUT); t += p.duration; return p; });
+  const simples = tous.filter((b) => b.simple);
+  const procedes = tous.filter((b) => !b.simple);
+  procedes.forEach((b, i) => { b.numero = i + 1; });
+
+  const chiffres = [['Date', date], ['Effectif', meta.effectif], ['Durée totale', `${t}'`]].filter((c): c is [string, string] => !!c[1]);
+  const reperes = [['Principe', meta.principe], ['Moyen', meta.moyen], ['Thème', meta.theme], ...simples.map((b) => [b.titre, `${b.duration}'`])]
+    .filter((c): c is [string, string] => !!c[1]);
+  const wNom = PORTRAIT.w - 8 - 4 - (logo ? 17.5 : 0)
+    - chiffres.reduce((n, [k, v]) => n + 6 + PT * 1.05 * Math.max(largeur(k) * 7.5, largeur(v) * 12.5 * 1.09), -6);
+  const hTete = 4 + Math.max(logo ? 13.5 : 9, nbLignes(name, wNom, 14, true) * 5.7 + 4.2)
+    + (reperes.length ? 1.8 + nbLignes(reperes.map((r) => r.join(' ')).join('       '), PORTRAIT.w - 12, 8, true) * 3.65 : 0)
+    + (meta.objectif ? 3.4 + nbLignes(meta.objectif, PORTRAIT.w - 8 - 33, 12, true) * 5.3 : 0);
+
+  const ajuste = (pt: number, wSchema: number, nbPages: number) => {
+    const places = Array.from({ length: nbPages }, (_, i) => PORTRAIT.h - 0.5 - (i ? 6.9 : hTete) - (i === nbPages - 1 ? 5 + ECART : 0) - 0.6);
+    return repartirRangees(procedes.map((b) => hCarte(b, pt, wSchema)), places);
+  };
+  // Le moins de pages possible, puis le texte le plus gros, puis le schéma le plus grand :
+  // il gagne encore 18 % en reprenant de la taille au texte, jamais sous le minimum lisible.
+  let nbPages = 1; let pt = POLICE.min; let wSchema = SCHEMA.min; let tailles: number[] = [procedes.length];
+  if (procedes.length) {
+    // Un procédé plus haut qu'une page entière : seul cas où le texte est raccourci.
+    procedes.forEach((b) => {
+      while (b.regles.length > 1 && hCarte(b, pt, wSchema) > PORTRAIT.h - hTete - 10) { b.coupe = true; b.regles = retirerPhrase(b.regles); }
+    });
+    while (nbPages < procedes.length && !ajuste(pt, wSchema, nbPages)) nbPages += 1;
+    tailles = ajuste(pt, wSchema, nbPages) ?? procedes.map(() => 1);
+    while (pt < POLICE.max && ajuste(pt + 0.1, wSchema, nbPages)) pt += 0.1;
+    while (wSchema < SCHEMA.max && ajuste(pt, wSchema + 1, nbPages)) wSchema += 1;
+    const cible = Math.min(SCHEMA.max, Math.round(wSchema * 1.18));
+    while (wSchema < cible) {
+      if (ajuste(pt, wSchema + 1, nbPages)) wSchema += 1;
+      else if (pt - 0.1 >= POLICE.min - 0.001) pt -= 0.1;
+      else break;
+    }
+    tailles = ajuste(pt, wSchema, nbPages) ?? tailles;
+  }
+
+  const tete = `<div class="tete"><div class="haut">${logo ? `<img src="${esc(logo)}" alt="">` : ''}<div class="nom"><h1>${esc(name)}</h1><p>${[club, team].filter(Boolean).map(esc).join(' · ')}</p></div><div class="chiffres">${chiffres.map(([k, v]) => `<div><small>${k}</small><b>${esc(v)}</b></div>`).join('')}</div></div>
+${reperes.length ? `<div class="reperes">${reperes.map(([k, v]) => `<span><i>${esc(k)}</i> ${esc(v)}</span>`).join(' ')}</div>` : ''}${meta.objectif ? `<div class="objectif"><small>Objectif de la séance</small><div>${esc(meta.objectif)}</div></div>` : ''}</div>`;
+  const carte = (b: Bloc) => {
+    const { place } = mesurer(b, pt, wSchema);
+    const consignes = b.consignes.length ? `<div class="consignes"><h3>Consignes</h3>${puces(b.consignes)}</div>` : '';
+    const bas = (place === 'droite' ? consignes : '') + (b.evolutions.length ? `<div class="evolution">${evolutionsHtml(b)}</div>` : '');
+    const schema = b.schema ? `<div style="width:${wSchema}mm"><div class="schema" style="height:${(wSchema * SCHEMA.ratio).toFixed(1)}mm">${visuelHtml(b.schema)}</div>${place === 'gauche' ? consignes : ''}</div>` : '';
+    return `<div class="carte"><div class="bandeau${b.type === 'Situation' ? ' coeur' : ''}"><small>${b.numero}. ${TYPES[b.type] || ''}</small><h2>${esc(b.titre)}</h2><small>${esc(infosPortrait(b))}</small><b>${b.duration}'</b></div>
+<div class="corps" style="font-size:${pt.toFixed(1)}pt">${schema}<div class="texte"${vide(b) ? ` style="min-height:${H_VIDE}mm"` : ''}>${reglesHtml(b)}${bas ? `<div class="duo">${bas}</div>` : ''}</div>${place === 'bande' ? consignes : ''}</div></div>`;
+  };
+
+  let debut = 0;
+  return pageHtml(name, PORTRAIT, accent, tailles.map((n, i) => {
+    const rangees = procedes.slice(debut, debut + n); debut += n;
+    return `<div class="page portrait">${i ? `<div class="tete rappel"><span>${esc(name)}</span><span>Page ${i + 1}/${tailles.length}</span></div>` : tete}
+${rangees.map(carte).join('\n')}
+${i === tailles.length - 1 ? BILAN : ''}</div>`;
+  }));
+}
+
+export function buildSessionSheetHtml(fiche: SessionSheet, modele: ModeleFiche = 'paysage'): string {
+  return modele === 'portrait' ? fichePortrait(fiche) : fichePaysage(fiche);
 }
