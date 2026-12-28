@@ -22,6 +22,7 @@ import { useAppRole } from '../contexts/AppRoleContext';
 import { supabase } from '../lib/supabase';
 import { unlinkPlayerAccount } from '../lib/services/players';
 import { Screen, Section, Card, Text, Button, ThemeSwitcher } from '../components/ui';
+import { PlayerNotificationSettings } from '../components/development/PlayerNotificationSettings';
 import { DeleteAccountSheet } from '../components/DeleteAccountSheet';
 
 export default function PlayerSettingsScreen() {
@@ -99,6 +100,12 @@ export default function PlayerSettingsScreen() {
       <Section title="Apparence">
         <ThemeSwitcher />
       </Section>
+
+      {player && (
+        <Section title="Notifications">
+          <PlayerNotificationSettings />
+        </Section>
+      )}
 
       <Section title="Compte">
         <View style={{ gap: theme.space.sm }}>

@@ -281,6 +281,13 @@ export default function SquadScreen() {
           {canEditActiveTeam && (
             <>
               <Button
+                label="Cycle en cours"
+                icon="flag-outline"
+                variant="secondary"
+                size="sm"
+                onPress={() => router.push('/(tabs)/squad/cycle')}
+              />
+              <Button
                 label="Importer"
                 icon="cloud-upload-outline"
                 variant="secondary"

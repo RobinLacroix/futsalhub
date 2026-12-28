@@ -9,6 +9,8 @@ export interface NotificationCounts {
   questionnaire_response: number;
   post_tag: number;
   post_comment: number;
+  plan_shared: number;
+  plan_review_due: number;
   total: number;
 }
 
@@ -21,6 +23,8 @@ export const EMPTY_COUNTS: NotificationCounts = {
   questionnaire_response: 0,
   post_tag: 0,
   post_comment: 0,
+  plan_shared: 0,
+  plan_review_due: 0,
   total: 0,
 };
 
@@ -50,6 +54,16 @@ export const COACH_NOTIF_TYPE_LABELS: Record<CoachNotifType, string> = {
   pain_report: 'Douleurs signalées',
 };
 
+/** Types désactivables par le joueur. */
+export type PlayerNotifType = 'plan_shared' | 'plan_review_due';
+
+export async function getPlayerNotificationPreferences(): Promise<Record<PlayerNotifType, boolean>> {
+  const { data, error } = await supabase.rpc('get_my_notification_preferences');
+  if (error) throw error;
+  const prefs = (data ?? {}) as Partial<Record<PlayerNotifType, boolean>>;
+  return { plan_shared: prefs.plan_shared !== false, plan_review_due: prefs.plan_review_due !== false };
+}
+
 export async function getNotificationPreferences(): Promise<NotificationPreferences> {
   const { data, error } = await supabase.rpc('get_my_notification_preferences');
   if (error) throw error;
@@ -57,7 +71,7 @@ export async function getNotificationPreferences(): Promise<NotificationPreferen
 }
 
 export async function setNotificationPreference(
-  type: CoachNotifType,
+  type: CoachNotifType | PlayerNotifType,
   enabled: boolean,
 ): Promise<void> {
   const { error } = await supabase.rpc('set_my_notification_preference', {

@@ -35,6 +35,8 @@ export interface ScreenProps {
    * plafond par défaut.
    */
   fullWidth?: boolean;
+  /** Écran de saisie : le champ actif remonte au-dessus du clavier (iOS), et un bouton répond dès le premier appui. */
+  form?: boolean;
   style?: ViewStyle;
   contentContainerStyle?: ViewStyle;
 }
@@ -47,6 +49,7 @@ export function Screen({
   bleed = false,
   edgeTop = false,
   fullWidth = false,
+  form = false,
   style,
   contentContainerStyle,
 }: ScreenProps) {
@@ -76,6 +79,8 @@ export function Screen({
       style={[styles.root, { backgroundColor: theme.colors.bg.canvas }, style]}
       contentContainerStyle={[pad, contentContainerStyle]}
       showsVerticalScrollIndicator={false}
+      automaticallyAdjustKeyboardInsets={form}
+      keyboardShouldPersistTaps={form ? 'handled' : 'never'}
       refreshControl={
         onRefresh ? (
           <RefreshControl

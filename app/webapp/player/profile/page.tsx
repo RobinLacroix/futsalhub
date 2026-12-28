@@ -21,12 +21,12 @@ import { playersService } from '@/lib/services/playersService';
 import { matchesService } from '@/lib/services/matchesService';
 import { matchRatingsService } from '@/lib/services/matchRatingsService';
 import { trainingsService } from '@/lib/services/trainingsService';
-import { playerEventsService } from '@/lib/services/playerEventsService';
 import { getPlayerPainReports, deleteMyPainReport, updateMyPainReport } from '@/lib/services/painReportsService';
 import { getMyFeedbackHistory, type PlayerTrainingFeedbackRow } from '@/lib/services/trainingFeedbackService';
 import { INTENSITY_COLORS, INTENSITY_LABELS, zoneLabel, toPayload } from '@/lib/painMap';
 import BodyMap, { type PainSelection } from '@/components/BodyMap';
-import type { PlayerEvent, PlayerEventType, PainReportGroup, PlayerStatus } from '@/types';
+import type { PainReportGroup, PlayerStatus } from '@/types';
+import { MyPlanPanel } from './MyPlanPanel';
 import { PlayerTestsPanel } from './PlayerTestsPanel';
 
 const RadarChartWrapper = dynamic(() => import('../../components/RadarChartWrapper'), { ssr: false });
@@ -68,15 +68,6 @@ const MATCH_FILTERS: { key: MatchFilter; label: string }[] = [
 
 const RADAR_LABELS = ['Buts', 'Tirs cadrés', 'Passes D.', 'Récup.', 'Pertes', '+/-', 'Temps'];
 
-// Miroir de mobile/components/PlayerDetailView.tsx (EVENT_TYPES) : même icône,
-// même ordre, pour que le vocabulaire des événements reste identique.
-const EVENT_TYPES: { key: PlayerEventType; label: string; icon: typeof Mic }[] = [
-  { key: 'interview',   label: 'Entretien',   icon: Mic },
-  { key: 'injury',      label: 'Blessure',    icon: Stethoscope },
-  { key: 'suspension',  label: 'Suspension',  icon: Ban },
-  { key: 'feedback',    label: 'Commentaire', icon: MessageSquare },
-];
-const eventMeta = (t: PlayerEventType) => EVENT_TYPES.find(e => e.key === t) ?? EVENT_TYPES[0];
 
 function calcAge(birthDate: string): number {
   const today = new Date();
@@ -127,8 +118,6 @@ export default function PlayerProfilePage() {
 
   const [allSessions, setAllSessions] = useState<CalendarSession[]>([]);
   const [ratingSeries, setRatingSeries] = useState<{ date: string; rating: number }[]>([]);
-  const [events,       setEvents]       = useState<PlayerEvent[]>([]);
-  const [eventsLoading, setEventsLoading] = useState(true);
   const [painReports,  setPainReports]  = useState<PainReportGroup[]>([]);
   const [painLoading,  setPainLoading]  = useState(true);
 
@@ -160,15 +149,7 @@ export default function PlayerProfilePage() {
     finally { setFeedbackLoading(false); }
   }, [player?.id]);
 
-  // Events (lecture seule côté joueur) et douleurs déclarées
-  const loadEvents = useCallback(async () => {
-    if (!player?.id) { setEventsLoading(false); return; }
-    setEventsLoading(true);
-    try { setEvents(await playerEventsService.getByPlayerId(player.id)); }
-    catch { setEvents([]); }
-    finally { setEventsLoading(false); }
-  }, [player?.id]);
-
+  // Douleurs déclarées par le joueur
   const loadPain = useCallback(async () => {
     if (!player?.id) { setPainLoading(false); return; }
     setPainLoading(true);
@@ -179,7 +160,6 @@ export default function PlayerProfilePage() {
 
   useEffect(() => { loadBase(); }, [loadBase]);
   useEffect(() => { loadFeedback(); }, [loadFeedback]);
-  useEffect(() => { loadEvents(); }, [loadEvents]);
   useEffect(() => { loadPain(); }, [loadPain]);
 
   // Reload stats+radar when teamId or filter changes
@@ -335,6 +315,8 @@ export default function PlayerProfilePage() {
             </div>
           </div>
         </div>
+
+        <MyPlanPanel />
 
         {/* ── Match filter ───────────────────────────────────────── */}
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
@@ -502,21 +484,6 @@ export default function PlayerProfilePage() {
           )}
         </Section>
 
-        {/* ── Événements ─────────────────────────────────────────── */}
-        <Section title="Événements" icon={<Clock3 size={14} color={T.navy} />}>
-          {eventsLoading ? (
-            <div style={{ display: 'flex', justifyContent: 'center', padding: '24px 0' }}>
-              <Loader2 size={20} color={T.textFaint} style={{ animation: 'spin 1s linear infinite' }} />
-            </div>
-          ) : events.length === 0 ? (
-            <p style={{ fontSize: 13, color: T.textFaint, textAlign: 'center', padding: '16px 0', margin: 0 }}>Aucun événement pour l&apos;instant.</p>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {events.map(ev => <EventRow key={ev.id} event={ev} />)}
-            </div>
-          )}
-        </Section>
-
         {/* ── Douleurs ───────────────────────────────────────────── */}
         <Section title="Suivi des douleurs" icon={<HeartPulse size={14} color={T.navy} />}>
           {painLoading ? (
@@ -545,36 +512,6 @@ export default function PlayerProfilePage() {
       )}
 
       <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
-    </div>
-  );
-}
-
-// ─── EventRow ───────────────────────────────────────────────────────────────
-
-function EventRow({ event }: { event: PlayerEvent }) {
-  const { theme } = useTheme();
-  const T = paletteFrom(theme.colors);
-  const meta = eventMeta(event.event_type);
-  const Icon = meta.icon;
-  const detail =
-    event.event_type === 'injury' ? [event.injury_type, event.unavailability_days ? `${event.unavailability_days} j d'indispo` : null].filter(Boolean).join(' · ')
-    : event.event_type === 'suspension' ? (event.matches_suspended ? `${event.matches_suspended} match${event.matches_suspended > 1 ? 's' : ''} suspendu${event.matches_suspended > 1 ? 's' : ''}` : null)
-    : event.report;
-
-  return (
-    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '10px 12px', background: T.cardBg2, borderRadius: 10, border: `1px solid ${T.border}` }}>
-      <div style={{ width: 30, height: 30, borderRadius: 8, background: T.blueBg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-        <Icon size={14} color={T.blue} />
-      </div>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: 13, fontWeight: 700, color: T.text }}>{meta.label}</span>
-          <span style={{ fontSize: 11, color: T.textFaint, marginLeft: 'auto' }}>
-            {format(parseISO(event.event_date), 'd MMM yyyy', { locale: fr })}
-          </span>
-        </div>
-        {detail && <p style={{ fontSize: 12, color: T.textMuted, margin: '3px 0 0' }}>{detail}</p>}
-      </div>
     </div>
   );
 }

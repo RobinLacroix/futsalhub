@@ -19,6 +19,7 @@ import {
   List,
   Lock,
   Upload,
+  Target,
 } from 'lucide-react';
 import { STRONG_FOOT_OPTIONS } from '@/lib/playerVocabulary';
 import { useActiveTeam } from '../../hooks/useActiveTeam';
@@ -753,6 +754,14 @@ export default function SquadPage() {
         {/* New player + import Excel — masqués en lecture seule (équipe non rattachée) */}
         {canEditActiveTeam ? (
           <>
+            <button
+              onClick={() => router.push('/webapp/manager/squad/cycle')}
+              disabled={!activeTeam}
+              className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold disabled:opacity-50"
+              style={{ backgroundColor: t.cardBg, color: t.text, border: `1px solid ${t.border}` }}
+            >
+              <Target size={15} /> Cycle en cours
+            </button>
             <button
               onClick={() => setIsImportOpen(true)}
               disabled={!activeTeam}

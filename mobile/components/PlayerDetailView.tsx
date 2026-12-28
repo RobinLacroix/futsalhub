@@ -113,6 +113,10 @@ export interface PlayerDetailViewProps {
   updatingTeamId: string | null;
   isManager: boolean;
   onMatchFilterChange: (f: MatchTypeFilter) => void;
+  /** Sections affichées. Absent : tout (fiche côté staff). */
+  section?: 'stats' | 'health';
+  /** Première section de la fiche, côté staff : le plan du joueur. */
+  planSlot?: React.ReactNode;
   onBack?: () => void;
   onEdit?: () => void;
   onAddToTeam?: (teamId: string) => void;
@@ -188,6 +192,8 @@ export function PlayerDetailView({
   onAddToTeam,
   onRemoveFromTeam,
   onUnlinked,
+  section,
+  planSlot,
 }: PlayerDetailViewProps) {
   const { theme } = useTheme();
   const p = useMemo(() => fmPalette(theme.colors, theme.scheme), [theme]);
@@ -474,6 +480,7 @@ export function PlayerDetailView({
           />
         )}
 
+        {section !== 'health' && (
         <View style={styles.filterRow}>
           {MATCH_FILTERS.map((v) => {
             const active = matchFilter === v;
@@ -503,9 +510,18 @@ export function PlayerDetailView({
             );
           })}
         </View>
+        )}
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {isManager && planSlot && (
+          <FMSection title="Plan individuel" p={p}>
+            {planSlot}
+          </FMSection>
+        )}
+
+        {section !== 'health' && (
+        <>
         {/* ── Performances ───────────────────────────────────────────────── */}
         <FMSection title="Performances matchs" p={p}>
           {!stats ? (
@@ -685,7 +701,12 @@ export function PlayerDetailView({
           )}
         </FMSection>
 
+        </>
+        )}
+
         {/* ── Événements ─────────────────────────────────────────────────── */}
+        {/* Staff seulement : la base refuse déjà ces lignes au joueur. */}
+        {isManager && (
         <FMSection
           title="Événements"
           p={p}
@@ -810,8 +831,10 @@ export function PlayerDetailView({
             ))
           )}
         </FMSection>
+        )}
 
         {/* ── Douleurs ───────────────────────────────────────────────────── */}
+        {section !== 'stats' && (
         <FMSection
           title="Suivi des douleurs"
           p={p}
@@ -906,6 +929,7 @@ export function PlayerDetailView({
             </View>
           )}
         </FMSection>
+        )}
 
         {/* ── Équipes ────────────────────────────────────────────────────── */}
         {isManager && (

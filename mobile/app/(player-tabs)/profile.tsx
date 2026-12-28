@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
-import { EmptyState } from '../../components/ui';
+import { ChipGroup, EmptyState } from '../../components/ui';
+import { MyPlanPanel } from '../../components/development/MyPlanPanel';
 import { SkeletonDetail } from '../../components/ui/Skeleton';
 import { makeStyles } from '../../contexts/ThemeContext';
 import { useAppRole } from '../../contexts/AppRoleContext';
@@ -15,9 +16,18 @@ import {
 import { getPlayerTrainingCalendar } from '../../lib/services/trainings';
 import { getMyOwnFeedbackHistory, type PlayerFeedbackRow } from '../../lib/services/feedback';
 import { getMyPlayerTeamIds } from '../../lib/services/playerConvocations';
-import { supabase } from '../../lib/supabase';
 import type { PlayerEvent } from '../../types';
 import { PlayerDetailView, type TrainingSession, type PlayerStats } from '../../components/PlayerDetailView';
+
+type Segment = 'plan' | 'stats' | 'health';
+const SEGMENTS: { value: Segment; label: string }[] = [
+  { value: 'plan', label: 'Mon plan' },
+  { value: 'stats', label: 'Mes stats' },
+  { value: 'health', label: 'Santé' },
+];
+
+/** Les événements (entretiens, sanctions) sont un outil du staff : jamais lus ici. */
+const NO_EVENTS: PlayerEvent[] = [];
 
 export default function PlayerProfileScreen() {
   const styles = useStyles();
@@ -32,20 +42,16 @@ export default function PlayerProfileScreen() {
   const [feedbackRows, setFeedbackRows]   = useState<PlayerFeedbackRow[]>([]);
   const [feedbackLoading, setFeedbackLoading] = useState(false);
   const [allSessions, setAllSessions]     = useState<TrainingSession[]>([]);
-  const [initialEvents, setInitialEvents] = useState<PlayerEvent[]>([]);
   const [matchFilter, setMatchFilter]     = useState<MatchTypeFilter>('all');
   const [loading, setLoading]             = useState(true);
+  const [segment, setSegment]             = useState<Segment>('plan');
 
   const loadBaseData = useCallback(async () => {
     if (!player?.id) { setLoading(false); return; }
     try {
-      const [teamIds, eventsRes] = await Promise.all([
-        getMyPlayerTeamIds(),
-        supabase.from('player_events').select('*').eq('player_id', player.id).order('event_date', { ascending: false }),
-      ]);
+      const teamIds = await getMyPlayerTeamIds();
       const tid = teamIds[0] ?? null;
       setTeamId(tid);
-      setInitialEvents((eventsRes.data ?? []) as PlayerEvent[]);
 
       const trainings = await getPlayerTrainingCalendar(player.id, activeSeason).catch(() => []);
       setAllSessions(
@@ -96,19 +102,21 @@ export default function PlayerProfileScreen() {
     );
   }
 
-  if (loading) {
-    return (
-      <View style={styles.loadingWrap}>
-        <SkeletonDetail />
-      </View>
-    );
-  }
-
   // Équipes auxquelles appartient le joueur (lecture seule)
   const playerTeams = allTeams.filter(t => t.id === teamId);
 
   return (
+    <View style={styles.root}>
+      <ChipGroup label="Rubrique de ma fiche" options={SEGMENTS} value={segment} onChange={setSegment} style={styles.segments} />
+      {segment === 'plan' ? (
+        <MyPlanPanel />
+      ) : loading ? (
+        <View style={styles.loadingWrap}>
+          <SkeletonDetail />
+        </View>
+      ) : (
     <PlayerDetailView
+      section={segment}
       player={player}
       playerTeams={playerTeams}
       availableTeams={[]}
@@ -118,15 +126,19 @@ export default function PlayerProfileScreen() {
       feedbackRows={feedbackRows}
       feedbackLoading={feedbackLoading}
       allSessions={allSessions}
-      initialEvents={initialEvents}
+      initialEvents={NO_EVENTS}
       matchFilter={matchFilter}
       updatingTeamId={null}
       isManager={false}
       onMatchFilterChange={setMatchFilter}
     />
+      )}
+    </View>
   );
 }
 
 const useStyles = makeStyles((t) => ({
+  root: { flex: 1, backgroundColor: t.colors.bg.canvas },
+  segments: { paddingHorizontal: t.space.lg, paddingVertical: t.space.md },
   loadingWrap: { flex: 1, padding: t.space.lg, backgroundColor: t.colors.bg.canvas },
 }));

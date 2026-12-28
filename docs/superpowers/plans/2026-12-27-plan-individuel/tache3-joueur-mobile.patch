@@ -1,0 +1,673 @@
+--- /dev/null
++++ b/mobile/components/development/PlanReadView.tsx
+@@ -0,0 +1,105 @@
++/** Lecture d'un plan. Partagé entre l'espace joueur et la fiche côté staff. */
++import { View } from 'react-native';
++import Ionicons from '@expo/vector-icons/Ionicons';
++import { useTheme } from '../../contexts/ThemeContext';
++import { Badge, Card, Text } from '../ui';
++import {
++  MOMENT_LABELS,
++  OUTCOMES,
++  findReview,
++  levelLabel,
++  type MyPlan,
++  type PlanObjective,
++  type ReviewMoment,
++  type StaffPlan,
++} from '../../lib/services/developmentPlans';
++
++const MOMENTS: ReviewMoment[] = ['midpoint', 'final'];
++
++function Lines({ label, items }: { label: string; items: string[] }) {
++  const { theme } = useTheme();
++  if (items.length === 0) return null;
++  return (
++    <View style={{ gap: theme.space.xs }}>
++      <Text variant="callout" tone="secondary" weight="600">{label}</Text>
++      {items.map((it, i) => (
++        <View key={`${i}-${it}`} style={{ flexDirection: 'row', gap: theme.space.sm }}>
++          <Ionicons name="ellipse" size={6} color={theme.colors.accent.default} style={{ marginTop: 8 }} />
++          <Text variant="body" style={{ flex: 1 }}>{it}</Text>
++        </View>
++      ))}
++    </View>
++  );
++}
++
++/** Les deux avis côte à côte. L'écart est écrit, pas seulement coloré. */
++export function ReviewSummary({ objective, viewer }: { objective: PlanObjective; viewer: 'player' | 'staff' }) {
++  const { theme } = useTheme();
++  const rows = MOMENTS.map((m) => ({
++    moment: m,
++    player: findReview(objective, m, 'player'),
++    staff: findReview(objective, m, 'staff'),
++  })).filter((r) => r.player || r.staff);
++  if (rows.length === 0) return null;
++
++  return (
++    <View style={{ gap: theme.space.sm }}>
++      {rows.map(({ moment, player, staff }) => {
++        const gap = player?.level && staff?.level ? Math.abs(player.level - staff.level) : 0;
++        return (
++          <View key={moment} style={{ gap: theme.space.xs }}>
++            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.space.sm, alignItems: 'center' }}>
++              <Text variant="callout" tone="secondary" weight="600">{MOMENT_LABELS[moment]}</Text>
++              {gap > 0 && <Badge label="Écart à discuter" tone="warning" size="sm" icon="chatbubbles-outline" />}
++            </View>
++            {player && (
++              <Text variant="body">
++                {viewer === 'player' ? 'Mon avis' : 'Joueur'} : {player.hidden ? 'reçu, donne le tien pour le voir' : levelLabel(player.level)}
++                {player.comment ? `. ${player.comment}` : ''}
++              </Text>
++            )}
++            {staff && (
++              <Text variant="body">
++                Staff : {levelLabel(staff.level)}
++                {staff.comment ? `. ${staff.comment}` : ''}
++              </Text>
++            )}
++          </View>
++        );
++      })}
++    </View>
++  );
++}
++
++export function PlanReadView({ plan, viewer }: { plan: MyPlan | StaffPlan; viewer: 'player' | 'staff' }) {
++  const { theme } = useTheme();
++  const mine = viewer === 'player';
++  return (
++    <View style={{ gap: theme.space.md }}>
++      <Card variant="raised" padding="lg" style={{ gap: theme.space.md }}>
++        <Text variant="callout" tone="secondary" weight="600">{mine ? 'Mon rôle' : 'Rôle'}</Text>
++        <Text variant="title" accessibilityRole="header">{plan.role_title || 'À définir'}</Text>
++        <Lines label="Avec ballon" items={plan.with_ball} />
++        <Lines label="Sans ballon" items={plan.without_ball} />
++        <Lines label={mine ? 'Mes points forts' : 'Points forts'} items={plan.strengths} />
++      </Card>
++
++      {plan.objectives.map((o) => (
++        <Card key={o.id} variant="raised" padding="lg" style={{ gap: theme.space.md }}>
++          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.space.sm }}>
++            <Badge label={`Axe ${o.position}`} tone="accent" size="sm" />
++            {o.principle && <Badge label={o.principle} tone="neutral" size="sm" />}
++            {o.outcome && (
++              <Badge label={OUTCOMES.find((x) => x.value === o.outcome)?.label ?? ''} tone="positive" size="sm" icon="flag-outline" />
++            )}
++          </View>
++          <Text variant="headline" accessibilityRole="header">{o.title}</Text>
++          <Text variant="body">{o.criterion}</Text>
++          {!!o.player_action && <Lines label={mine ? 'Moi' : 'Le joueur'} items={[o.player_action]} />}
++          {!!o.staff_commitment && <Lines label="Le staff" items={[o.staff_commitment]} />}
++          <ReviewSummary objective={o} viewer={viewer} />
++        </Card>
++      ))}
++    </View>
++  );
++}
+--- /dev/null
++++ b/mobile/components/development/ReviewSheet.tsx
+@@ -0,0 +1,117 @@
++/** Donner son avis axe par axe. Même feuille pour le joueur et pour le staff. */
++import { useEffect, useState } from 'react';
++import { View } from 'react-native';
++import { useTheme } from '../../contexts/ThemeContext';
++import { haptics } from '../../lib/design/haptics';
++import { Button, ChipGroup, Input, Sheet, Text, type ChipOption } from '../ui';
++import {
++  MOMENT_LABELS,
++  REVIEW_LEVELS,
++  findReview,
++  type PlanObjective,
++  type ReviewLevel,
++  type ReviewMoment,
++} from '../../lib/services/developmentPlans';
++
++type Answer = { level: ReviewLevel | null; comment: string };
++
++const LEVEL_CHIPS: readonly ChipOption<string>[] = REVIEW_LEVELS.map((l) => ({
++  value: String(l.value),
++  label: l.label,
++}));
++
++export interface ReviewSheetProps {
++  visible: boolean;
++  onClose: () => void;
++  author: 'player' | 'staff';
++  moment: ReviewMoment;
++  objectives: PlanObjective[];
++  submit: (objectiveId: string, moment: ReviewMoment, level: ReviewLevel, comment: string) => Promise<void>;
++  onDone: () => void;
++}
++
++export function ReviewSheet({ visible, onClose, author, moment, objectives, submit, onDone }: ReviewSheetProps) {
++  const { theme } = useTheme();
++  const [answers, setAnswers] = useState<Record<string, Answer>>({});
++  const [saving, setSaving] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++
++  const editable = objectives.filter((o) => !findReview(o, moment, author)?.locked);
++
++  useEffect(() => {
++    if (!visible) return;
++    setError(null);
++    setAnswers(
++      Object.fromEntries(
++        objectives.map((o) => {
++          const mine = findReview(o, moment, author);
++          return [o.id, { level: mine?.level ?? null, comment: mine?.comment ?? '' }];
++        }),
++      ),
++    );
++    // Réinitialisé à l'ouverture seulement : un rechargement ne doit pas effacer la saisie.
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [visible]);
++
++  const patch = (id: string, next: Partial<Answer>) =>
++    setAnswers((prev) => ({ ...prev, [id]: { ...prev[id], ...next } }));
++
++  const ready = editable.length > 0 && editable.every((o) => answers[o.id]?.level != null);
++
++  const send = async () => {
++    setSaving(true);
++    setError(null);
++    try {
++      for (const o of editable) {
++        const a = answers[o.id];
++        if (a.level != null) await submit(o.id, moment, a.level, a.comment);
++      }
++      haptics.success();
++      onDone();
++    } catch (e) {
++      haptics.error();
++      setError(e instanceof Error ? e.message : "L'avis n'a pas été enregistré. Réessaie.");
++    } finally {
++      setSaving(false);
++    }
++  };
++
++  return (
++    <Sheet
++      visible={visible}
++      onClose={onClose}
++      title={MOMENT_LABELS[moment]}
++      subtitle={
++        author === 'player'
++          ? 'Ton avis à toi. Le staff donne le sien sans voir le tien.'
++          : "L'avis du joueur s'affiche une fois le tien enregistré. Il ne se modifie plus ensuite."
++      }
++      maxHeight="88%"
++    >
++      <View style={{ gap: theme.space.xxl }}>
++        {editable.map((o) => (
++          <View key={o.id} style={{ gap: theme.space.md }}>
++            <Text variant="headline">{o.title}</Text>
++            <Text variant="body" tone="secondary">{o.criterion}</Text>
++            <ChipGroup
++              label={`Niveau sur l'axe ${o.title}`}
++              options={LEVEL_CHIPS}
++              value={String(answers[o.id]?.level ?? '')}
++              onChange={(v) => patch(o.id, { level: Number(v) as ReviewLevel })}
++            />
++            <Input
++              label="Commentaire"
++              optional
++              value={answers[o.id]?.comment ?? ''}
++              onChangeText={(comment) => patch(o.id, { comment })}
++              maxLength={300}
++              multiline
++            />
++          </View>
++        ))}
++        {error && <Text variant="callout" tone="negative" accessibilityRole="alert">{error}</Text>}
++        <Button label="Enregistrer mon avis" onPress={send} loading={saving} disabled={!ready || saving} size="lg" block />
++      </View>
++    </Sheet>
++  );
++}
+--- /dev/null
++++ b/mobile/components/development/MyPlanPanel.tsx
+@@ -0,0 +1,139 @@
++/** Espace joueur, « Ma fiche », premier segment. */
++import { useCallback, useState } from 'react';
++import { View } from 'react-native';
++import { useFocusEffect } from 'expo-router';
++import { useTheme } from '../../contexts/ThemeContext';
++import { useNotifications } from '../../contexts/NotificationContext';
++import { haptics } from '../../lib/design/haptics';
++import { isDeviceOffline } from '../../lib/offline/networkReachability';
++import { Badge, Button, Card, EmptyState, Screen, SkeletonDetail, Text } from '../ui';
++import { PlanReadView } from './PlanReadView';
++import { ReviewSheet } from './ReviewSheet';
++import {
++  MOMENT_LABELS,
++  acknowledgeMyPlan,
++  findReview,
++  getMyPlan,
++  openMoment,
++  submitMyReview,
++  type MyPlan,
++} from '../../lib/services/developmentPlans';
++
++const day = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
++
++export function MyPlanPanel() {
++  const { theme } = useTheme();
++  const { markRead } = useNotifications();
++  const [plan, setPlan] = useState<MyPlan | null>(null);
++  const [loading, setLoading] = useState(true);
++  const [refreshing, setRefreshing] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++  const [acking, setAcking] = useState(false);
++  const [reviewing, setReviewing] = useState(false);
++
++  const load = useCallback(async () => {
++    try {
++      setPlan(await getMyPlan());
++      setError(null);
++      void markRead(['plan_shared', 'plan_review_due']);
++    } catch {
++      setError((await isDeviceOffline()) ? 'Tu es hors ligne.' : 'Ton plan ne se charge pas.');
++    } finally {
++      setLoading(false);
++      setRefreshing(false);
++    }
++  }, [markRead]);
++
++  useFocusEffect(useCallback(() => { void load(); }, [load]));
++
++  const acknowledge = async () => {
++    if (!plan) return;
++    setAcking(true);
++    try {
++      await acknowledgeMyPlan(plan.id);
++      haptics.success();
++      await load();
++    } catch {
++      haptics.error();
++      setError('La confirmation n’est pas partie. Réessaie.');
++    } finally {
++      setAcking(false);
++    }
++  };
++
++  if (loading) return <Screen><SkeletonDetail /></Screen>;
++
++  if (!plan) {
++    return (
++      <Screen onRefresh={() => { setRefreshing(true); void load(); }} refreshing={refreshing}>
++        {error ? (
++          <EmptyState icon="cloud-offline-outline" title={error} tone="negative" action={{ label: 'Réessayer', onPress: () => { void load(); } }} />
++        ) : (
++          <EmptyState
++            icon="flag-outline"
++            title="Pas encore de plan"
++            description="Ton rôle et tes axes de travail apparaîtront ici après ton entretien avec le staff."
++          />
++        )}
++      </Screen>
++    );
++  }
++
++  const moment = openMoment(plan);
++  const answered = moment ? plan.objectives.every((o) => findReview(o, moment, 'player')) : false;
++  const locked = moment ? plan.objectives.every((o) => findReview(o, moment, 'player')?.locked) : false;
++  const updated = plan.shared_at !== null && new Date(plan.updated_at) > new Date(plan.shared_at);
++
++  return (
++    <>
++      <Screen onRefresh={() => { setRefreshing(true); void load(); }} refreshing={refreshing}>
++        <View style={{ gap: theme.space.md, paddingTop: theme.space.lg }}>
++          {error && <Text variant="callout" tone="negative" accessibilityRole="alert">{error}</Text>}
++          <View style={{ gap: theme.space.xs }}>
++            <Text variant="callout" tone="secondary">
++              {plan.cycle_name}, du {day(plan.starts_on)} au {day(plan.ends_on)}
++            </Text>
++            {plan.status === 'closed' && <Badge label="Terminé" tone="neutral" size="sm" icon="checkmark-done-outline" />}
++            {plan.status === 'shared' && updated && (
++              <Text variant="caption" tone="tertiary">Mis à jour le {day(plan.updated_at)}</Text>
++            )}
++          </View>
++
++          {/* Une seule action à la fois : lire d'abord, se situer ensuite. */}
++          {plan.status === 'shared' && !plan.acknowledged_at ? (
++            <Button label="J’ai lu mon plan" icon="checkmark-outline" onPress={acknowledge} loading={acking} disabled={acking} size="lg" block />
++          ) : moment ? (
++            <Card variant="raised" padding="lg" style={{ gap: theme.space.md }}>
++              <Text variant="headline">{MOMENT_LABELS[moment]}</Text>
++              <Text variant="body" tone="secondary">
++                {answered ? 'Ton avis est enregistré. Le staff publiera le sien.' : 'Situe-toi sur chaque axe, en une minute.'}
++              </Text>
++              {!locked && (
++                <Button
++                  label={answered ? 'Modifier mon avis' : 'Faire mon point'}
++                  variant={answered ? 'secondary' : 'primary'}
++                  onPress={() => setReviewing(true)}
++                  block
++                />
++              )}
++            </Card>
++          ) : null}
++
++          <PlanReadView plan={plan} viewer="player" />
++        </View>
++      </Screen>
++
++      {moment && (
++        <ReviewSheet
++          visible={reviewing}
++          onClose={() => setReviewing(false)}
++          author="player"
++          moment={moment}
++          objectives={plan.objectives}
++          submit={submitMyReview}
++          onDone={() => { setReviewing(false); void load(); }}
++        />
++      )}
++    </>
++  );
++}
+--- /dev/null
++++ b/mobile/components/development/PlayerNotificationSettings.tsx
+@@ -0,0 +1,66 @@
++import { useCallback, useEffect, useState } from 'react';
++import { Switch, View } from 'react-native';
++import { useTheme } from '../../contexts/ThemeContext';
++import { haptics } from '../../lib/design/haptics';
++import { Card, EmptyState, SkeletonList, Text } from '../ui';
++import {
++  getPlayerNotificationPreferences,
++  setNotificationPreference,
++  type PlayerNotifType,
++} from '../../lib/services/notifications';
++
++const ROWS: { key: PlayerNotifType; label: string; hint: string }[] = [
++  { key: 'plan_shared', label: 'Mon plan', hint: 'Quand le staff partage ou change ton plan.' },
++  { key: 'plan_review_due', label: 'Mon point', hint: "Quand c'est le moment de te situer sur tes axes." },
++];
++
++export function PlayerNotificationSettings() {
++  const { theme } = useTheme();
++  const [prefs, setPrefs] = useState<Record<PlayerNotifType, boolean> | null>(null);
++  const [failed, setFailed] = useState(false);
++  const [pending, setPending] = useState<PlayerNotifType | null>(null);
++
++  const load = useCallback(() => {
++    setFailed(false);
++    getPlayerNotificationPreferences().then(setPrefs).catch(() => setFailed(true));
++  }, []);
++  useEffect(load, [load]);
++
++  const toggle = async (key: PlayerNotifType, value: boolean) => {
++    haptics.select();
++    setPrefs((p) => p && { ...p, [key]: value });
++    setPending(key);
++    try {
++      await setNotificationPreference(key, value);
++    } catch {
++      haptics.error();
++      setPrefs((p) => p && { ...p, [key]: !value });
++    } finally {
++      setPending(null);
++    }
++  };
++
++  if (failed) {
++    return <EmptyState icon="cloud-offline-outline" title="Réglages indisponibles" compact action={{ label: 'Réessayer', onPress: load }} />;
++  }
++  if (!prefs) return <SkeletonList rows={2} />;
++  return (
++    <Card variant="flat" padding="md" style={{ gap: theme.space.md }}>
++      {ROWS.map((r) => (
++        <View key={r.key} style={{ flexDirection: 'row', alignItems: 'center', gap: theme.space.md, minHeight: 44 }}>
++          <View style={{ flex: 1 }}>
++            <Text variant="body">{r.label}</Text>
++            <Text variant="caption" tone="tertiary">{r.hint}</Text>
++          </View>
++          <Switch
++            value={prefs[r.key]}
++            onValueChange={(v) => { void toggle(r.key, v); }}
++            disabled={pending === r.key}
++            accessibilityLabel={r.label}
++            trackColor={{ true: theme.colors.accent.fill, false: theme.colors.border.strong }}
++          />
++        </View>
++      ))}
++    </Card>
++  );
++}
+--- a/mobile/components/PlayerDetailView.tsx
++++ b/mobile/components/PlayerDetailView.tsx
+@@ -113,6 +113,10 @@
+   updatingTeamId: string | null;
+   isManager: boolean;
+   onMatchFilterChange: (f: MatchTypeFilter) => void;
++  /** Sections affichées. Absent : tout (fiche côté staff). */
++  section?: 'stats' | 'health';
++  /** Première section de la fiche, côté staff : le plan du joueur. */
++  planSlot?: React.ReactNode;
+   onBack?: () => void;
+   onEdit?: () => void;
+   onAddToTeam?: (teamId: string) => void;
+@@ -188,6 +192,8 @@
+   onAddToTeam,
+   onRemoveFromTeam,
+   onUnlinked,
++  section,
++  planSlot,
+ }: PlayerDetailViewProps) {
+   const { theme } = useTheme();
+   const p = useMemo(() => fmPalette(theme.colors, theme.scheme), [theme]);
+@@ -474,6 +480,7 @@
+           />
+         )}
+ 
++        {section !== 'health' && (
+         <View style={styles.filterRow}>
+           {MATCH_FILTERS.map((v) => {
+             const active = matchFilter === v;
+@@ -503,9 +510,18 @@
+             );
+           })}
+         </View>
++        )}
+       </View>
+ 
+       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
++        {isManager && planSlot && (
++          <FMSection title="Plan individuel" p={p}>
++            {planSlot}
++          </FMSection>
++        )}
++
++        {section !== 'health' && (
++        <>
+         {/* ── Performances ───────────────────────────────────────────────── */}
+         <FMSection title="Performances matchs" p={p}>
+           {!stats ? (
+@@ -685,7 +701,12 @@
+           )}
+         </FMSection>
+ 
++        </>
++        )}
++
+         {/* ── Événements ─────────────────────────────────────────────────── */}
++        {/* Staff seulement : la base refuse déjà ces lignes au joueur. */}
++        {isManager && (
+         <FMSection
+           title="Événements"
+           p={p}
+@@ -810,8 +831,10 @@
+             ))
+           )}
+         </FMSection>
++        )}
+ 
+         {/* ── Douleurs ───────────────────────────────────────────────────── */}
++        {section !== 'stats' && (
+         <FMSection
+           title="Suivi des douleurs"
+           p={p}
+@@ -906,6 +929,7 @@
+             </View>
+           )}
+         </FMSection>
++        )}
+ 
+         {/* ── Équipes ────────────────────────────────────────────────────── */}
+         {isManager && (
+--- a/mobile/app/(player-tabs)/profile.tsx
++++ b/mobile/app/(player-tabs)/profile.tsx
+@@ -1,6 +1,7 @@
+ import { useCallback, useEffect, useState } from 'react';
+ import { View } from 'react-native';
+-import { EmptyState } from '../../components/ui';
++import { ChipGroup, EmptyState } from '../../components/ui';
++import { MyPlanPanel } from '../../components/development/MyPlanPanel';
+ import { SkeletonDetail } from '../../components/ui/Skeleton';
+ import { makeStyles } from '../../contexts/ThemeContext';
+ import { useAppRole } from '../../contexts/AppRoleContext';
+@@ -15,10 +16,19 @@
+ import { getPlayerTrainingCalendar } from '../../lib/services/trainings';
+ import { getMyOwnFeedbackHistory, type PlayerFeedbackRow } from '../../lib/services/feedback';
+ import { getMyPlayerTeamIds } from '../../lib/services/playerConvocations';
+-import { supabase } from '../../lib/supabase';
+ import type { PlayerEvent } from '../../types';
+ import { PlayerDetailView, type TrainingSession, type PlayerStats } from '../../components/PlayerDetailView';
+ 
++type Segment = 'plan' | 'stats' | 'health';
++const SEGMENTS: { value: Segment; label: string }[] = [
++  { value: 'plan', label: 'Mon plan' },
++  { value: 'stats', label: 'Mes stats' },
++  { value: 'health', label: 'Santé' },
++];
++
++/** Les événements (entretiens, sanctions) sont un outil du staff : jamais lus ici. */
++const NO_EVENTS: PlayerEvent[] = [];
++
+ export default function PlayerProfileScreen() {
+   const styles = useStyles();
+   const { player } = useAppRole();
+@@ -32,20 +42,16 @@
+   const [feedbackRows, setFeedbackRows]   = useState<PlayerFeedbackRow[]>([]);
+   const [feedbackLoading, setFeedbackLoading] = useState(false);
+   const [allSessions, setAllSessions]     = useState<TrainingSession[]>([]);
+-  const [initialEvents, setInitialEvents] = useState<PlayerEvent[]>([]);
+   const [matchFilter, setMatchFilter]     = useState<MatchTypeFilter>('all');
+   const [loading, setLoading]             = useState(true);
++  const [segment, setSegment]             = useState<Segment>('plan');
+ 
+   const loadBaseData = useCallback(async () => {
+     if (!player?.id) { setLoading(false); return; }
+     try {
+-      const [teamIds, eventsRes] = await Promise.all([
+-        getMyPlayerTeamIds(),
+-        supabase.from('player_events').select('*').eq('player_id', player.id).order('event_date', { ascending: false }),
+-      ]);
++      const teamIds = await getMyPlayerTeamIds();
+       const tid = teamIds[0] ?? null;
+       setTeamId(tid);
+-      setInitialEvents((eventsRes.data ?? []) as PlayerEvent[]);
+ 
+       const trainings = await getPlayerTrainingCalendar(player.id, activeSeason).catch(() => []);
+       setAllSessions(
+@@ -96,19 +102,21 @@
+     );
+   }
+ 
+-  if (loading) {
+-    return (
+-      <View style={styles.loadingWrap}>
+-        <SkeletonDetail />
+-      </View>
+-    );
+-  }
+-
+   // Équipes auxquelles appartient le joueur (lecture seule)
+   const playerTeams = allTeams.filter(t => t.id === teamId);
+ 
+   return (
++    <View style={styles.root}>
++      <ChipGroup label="Rubrique de ma fiche" options={SEGMENTS} value={segment} onChange={setSegment} style={styles.segments} />
++      {segment === 'plan' ? (
++        <MyPlanPanel />
++      ) : loading ? (
++        <View style={styles.loadingWrap}>
++          <SkeletonDetail />
++        </View>
++      ) : (
+     <PlayerDetailView
++      section={segment}
+       player={player}
+       playerTeams={playerTeams}
+       availableTeams={[]}
+@@ -118,15 +126,19 @@
+       feedbackRows={feedbackRows}
+       feedbackLoading={feedbackLoading}
+       allSessions={allSessions}
+-      initialEvents={initialEvents}
++      initialEvents={NO_EVENTS}
+       matchFilter={matchFilter}
+       updatingTeamId={null}
+       isManager={false}
+       onMatchFilterChange={setMatchFilter}
+     />
++      )}
++    </View>
+   );
+ }
+ 
+ const useStyles = makeStyles((t) => ({
++  root: { flex: 1, backgroundColor: t.colors.bg.canvas },
++  segments: { paddingHorizontal: t.space.lg, paddingVertical: t.space.md },
+   loadingWrap: { flex: 1, padding: t.space.lg, backgroundColor: t.colors.bg.canvas },
+ }));
+--- a/mobile/app/(player-tabs)/_layout.tsx
++++ b/mobile/app/(player-tabs)/_layout.tsx
+@@ -87,6 +87,8 @@
+         options={{
+           title: 'Ma fiche',
+           tabBarLabel: 'Ma fiche',
++          // Effacé par MyPlanPanel une fois le plan réellement affiché, pas au simple passage.
++          tabBarBadge: (counts.plan_shared ?? 0) + (counts.plan_review_due ?? 0) || undefined,
+           tabBarIcon: ({ color, size, focused }) => (
+             <Ionicons name={focused ? 'person' : 'person-outline'} size={size} color={color} />
+           ),
+--- a/mobile/app/_layout.tsx
++++ b/mobile/app/_layout.tsx
+@@ -31,6 +31,10 @@
+         case 'questionnaire':
+           router.push('/(player-tabs)/questionnaires');
+           break;
++        case 'plan_shared':
++        case 'plan_review_due':
++          router.push('/(player-tabs)/profile');
++          break;
+         case 'absence_report':
+         case 'injury': {
+           const tid = data?.training_id;
+--- a/mobile/app/player-settings.tsx
++++ b/mobile/app/player-settings.tsx
+@@ -22,6 +22,7 @@
+ import { supabase } from '../lib/supabase';
+ import { unlinkPlayerAccount } from '../lib/services/players';
+ import { Screen, Section, Card, Text, Button, ThemeSwitcher } from '../components/ui';
++import { PlayerNotificationSettings } from '../components/development/PlayerNotificationSettings';
+ import { DeleteAccountSheet } from '../components/DeleteAccountSheet';
+ 
+ export default function PlayerSettingsScreen() {
+@@ -100,6 +101,12 @@
+         <ThemeSwitcher />
+       </Section>
+ 
++      {player && (
++        <Section title="Notifications">
++          <PlayerNotificationSettings />
++        </Section>
++      )}
++
+       <Section title="Compte">
+         <View style={{ gap: theme.space.sm }}>
+           {isCoach ? (

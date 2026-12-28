@@ -1,0 +1,992 @@
+--- /dev/null
++++ b/mobile/components/development/PlanEditor.tsx
+@@ -0,0 +1,192 @@
++/** Saisie du plan par le staff. Brouillon : autosave. Plan partagé : bouton « Mettre à jour ». */
++import { useState } from 'react';
++import { ScrollView, View } from 'react-native';
++import { useTheme } from '../../contexts/ThemeContext';
++import { Button, Card, ChipGroup, Field, Input, Sheet, Text } from '../ui';
++import { PRINCIPLE_GROUPS } from '../../lib/tactics/principles';
++import { frToIso, isoToFr } from '../../lib/developmentCycle';
++import { PLAN_LIMITS, type ObjectiveDraft, type PlanDraft } from '../../lib/services/developmentPlans';
++
++const EMPTY_OBJECTIVE: ObjectiveDraft = {
++  title: '', principle: null, criterion: '', player_action: '', staff_commitment: '',
++};
++
++/** Lignes remplies, plus une vide tant que la limite n'est pas atteinte. */
++function LineList({ label, max, items, onChange }: {
++  label: string; max: number; items: string[]; onChange: (next: string[]) => void;
++}) {
++  const { theme } = useTheme();
++  const rows = items.length < max ? [...items, ''] : items;
++  return (
++    <View style={{ gap: theme.space.sm }}>
++      {rows.map((value, i) => (
++        <Input
++          key={i}
++          label={`${label} ${i + 1}`}
++          optional={i > 0}
++          value={value}
++          maxLength={120}
++          onChangeText={(t) => {
++            const next = [...rows];
++            next[i] = t;
++            // Une ligne vidée disparaît à la sortie du champ, pas pendant la frappe.
++            onChange(i === rows.length - 1 && !t ? next.slice(0, -1) : next);
++          }}
++          onBlur={() => onChange(rows.filter((x) => x.trim()))}
++        />
++      ))}
++    </View>
++  );
++}
++
++function ObjectiveFields({ index, value, locked, removable, onChange, onRemove }: {
++  index: number; value: ObjectiveDraft; locked: boolean; removable: boolean;
++  onChange: (next: ObjectiveDraft) => void; onRemove: () => void;
++}) {
++  const { theme } = useTheme();
++  const [picking, setPicking] = useState(false);
++  const set = (patch: Partial<ObjectiveDraft>) => onChange({ ...value, ...patch });
++
++  return (
++    <Card variant="raised" padding="lg" style={{ gap: theme.space.md }}>
++      <Text variant="headline" accessibilityRole="header">Axe {index + 1}</Text>
++      {locked && (
++        <Text variant="callout" tone="secondary">
++          Un avis existe déjà : le titre et le critère ne changent plus.
++        </Text>
++      )}
++      <Input label="Titre" value={value.title} maxLength={80} editable={!locked} onChangeText={(title) => set({ title })} />
++      <Field label="Principe" optional>
++        <Button
++          label={value.principle ?? 'Choisir un principe'}
++          variant="secondary"
++          icon="library-outline"
++          onPress={() => setPicking(true)}
++          block
++        />
++      </Field>
++      <Input
++        label="Critère observable"
++        hint="Ce qu'on verra sur le terrain. Exemple : « Je joue en 2 touches quand je suis pressé. » À éviter : « être plus rigoureux »."
++        value={value.criterion}
++        maxLength={200}
++        editable={!locked}
++        multiline
++        onChangeText={(criterion) => set({ criterion })}
++      />
++      <Input label="Ce que fait le joueur" optional value={value.player_action} maxLength={200} multiline
++        onChangeText={(player_action) => set({ player_action })} />
++      <Input label="Ce que fait le staff" optional value={value.staff_commitment} maxLength={200} multiline
++        onChangeText={(staff_commitment) => set({ staff_commitment })} />
++      {removable && <Button label="Retirer cet axe" variant="ghost" icon="trash-outline" onPress={onRemove} />}
++
++      <Sheet visible={picking} onClose={() => setPicking(false)} title="Principe" scrollable={false}>
++        <ScrollView contentContainerStyle={{ gap: theme.space.lg }}>
++          {value.principle && (
++            <Button label="Aucun principe" variant="ghost" onPress={() => { set({ principle: null }); setPicking(false); }} />
++          )}
++          {PRINCIPLE_GROUPS.map((g) => (
++            <View key={g.label} style={{ gap: theme.space.sm }}>
++              <Text variant="callout" tone="secondary" weight="600">{g.label}</Text>
++              <ChipGroup
++                label={g.label}
++                options={g.items.map((v) => ({ value: v as string, label: v }))}
++                value={value.principle ?? ''}
++                onChange={(principle) => { set({ principle }); setPicking(false); }}
++              />
++            </View>
++          ))}
++        </ScrollView>
++      </Sheet>
++    </Card>
++  );
++}
++
++/** Joueur blessé ou arrivé en cours de cycle : ses dates, sans bouger celles du groupe. */
++function OwnDates({ startsOn, endsOn, onChange }: {
++  startsOn: string | null; endsOn: string | null; onChange: (startsOn: string | null, endsOn: string | null) => void;
++}) {
++  const { theme } = useTheme();
++  const [open, setOpen] = useState(startsOn !== null);
++  const [start, setStart] = useState(startsOn ? isoToFr(startsOn) : '');
++  const [end, setEnd] = useState(endsOn ? isoToFr(endsOn) : '');
++
++  // Rien ne part vers la base tant que les deux dates ne forment pas une période valide.
++  const apply = (s: string, e: string) => {
++    setStart(s);
++    setEnd(e);
++    const from = frToIso(s);
++    const to = frToIso(e);
++    if (from && to && from < to) onChange(from, to);
++  };
++  const from = frToIso(start);
++  const to = frToIso(end);
++  const error = end.length >= 10 && (!from || !to || from >= to)
++    ? 'Deux dates JJ/MM/AAAA, la fin après le début. Non enregistrées pour le moment.'
++    : undefined;
++
++  if (!open) {
++    return <Button label="Décaler les dates de ce joueur" variant="ghost" icon="calendar-outline" onPress={() => setOpen(true)} />;
++  }
++  return (
++    <Card variant="raised" padding="lg" style={{ gap: theme.space.md }}>
++      <Text variant="headline" accessibilityRole="header">Dates de ce joueur</Text>
++      <Text variant="callout" tone="secondary">Son point et son bilan s&apos;ouvrent depuis ce plan, pas avec le groupe.</Text>
++      <Input label="Début" value={start} onChangeText={(t) => apply(t, end)} placeholder="JJ/MM/AAAA" keyboardType="numbers-and-punctuation" />
++      <Input label="Fin" value={end} onChangeText={(t) => apply(start, t)} placeholder="JJ/MM/AAAA" keyboardType="numbers-and-punctuation" error={error} />
++      <Button label="Revenir aux dates du groupe" variant="ghost"
++        onPress={() => { setOpen(false); setStart(''); setEnd(''); onChange(null, null); }} />
++    </Card>
++  );
++}
++
++export function PlanEditor({ value, onChange, lockedPositions }: {
++  value: PlanDraft;
++  onChange: (next: PlanDraft) => void;
++  /** Positions (1 ou 2) dont un avis existe. */
++  lockedPositions: number[];
++}) {
++  const { theme } = useTheme();
++  const set = (patch: Partial<PlanDraft>) => onChange({ ...value, ...patch });
++  const setObjective = (i: number, o: ObjectiveDraft) =>
++    set({ objectives: value.objectives.map((x, j) => (j === i ? o : x)) });
++
++  return (
++    <View style={{ gap: theme.space.md }}>
++      <Card variant="raised" padding="lg" style={{ gap: theme.space.lg }}>
++        <Input label="Rôle" hint="Un intitulé court. Exemple : « Ailier, créer le décalage »."
++          value={value.role_title} maxLength={60} onChangeText={(role_title) => set({ role_title })} />
++        <LineList label="Avec ballon" max={PLAN_LIMITS.withBall} items={value.with_ball} onChange={(with_ball) => set({ with_ball })} />
++        <LineList label="Sans ballon" max={PLAN_LIMITS.withoutBall} items={value.without_ball} onChange={(without_ball) => set({ without_ball })} />
++        <LineList label="Point fort" max={PLAN_LIMITS.strengths} items={value.strengths} onChange={(strengths) => set({ strengths })} />
++      </Card>
++
++      {value.objectives.map((o, i) => (
++        <ObjectiveFields
++          key={i}
++          index={i}
++          value={o}
++          locked={lockedPositions.includes(i + 1)}
++          // Retirer l'axe 1 ferait glisser l'axe 2 à sa place, donc sous ses avis.
++          removable={!lockedPositions.some((pos) => pos >= i + 1)}
++          onChange={(next) => setObjective(i, next)}
++          onRemove={() => set({ objectives: value.objectives.filter((_, j) => j !== i) })}
++        />
++      ))}
++
++      {value.objectives.length < PLAN_LIMITS.objectives ? (
++        <Button
++          label={value.objectives.length === 0 ? 'Ajouter un axe' : 'Ajouter un second axe'}
++          icon="add"
++          variant="secondary"
++          onPress={() => set({ objectives: [...value.objectives, EMPTY_OBJECTIVE] })}
++          block
++        />
++      ) : (
++        <Text variant="callout" tone="secondary">Deux axes au maximum : au-delà, rien ne progresse.</Text>
++      )}
++
++      <OwnDates startsOn={value.starts_on} endsOn={value.ends_on} onChange={(starts_on, ends_on) => set({ starts_on, ends_on })} />
++    </View>
++  );
++}
+--- /dev/null
++++ b/mobile/components/development/CycleFormSheet.tsx
+@@ -0,0 +1,106 @@
++import { useEffect, useState } from 'react';
++import { Pressable, View } from 'react-native';
++import Ionicons from '@expo/vector-icons/Ionicons';
++import { useTheme } from '../../contexts/ThemeContext';
++import { Button, Field, Input, Sheet, Text } from '../ui';
++import { defaultCycleDates, frToIso, isoToFr } from '../../lib/developmentCycle';
++import { saveCycle, type DevelopmentCycle } from '../../lib/services/developmentPlans';
++import type { Team } from '../../types';
++
++export function CycleFormSheet({ visible, onClose, onSaved, cycle, teams, activeTeamId, season, startsOn }: {
++  visible: boolean;
++  onClose: () => void;
++  onSaved: () => void;
++  /** Absent : création. */
++  cycle: DevelopmentCycle | null;
++  /** Équipes modifiables par l'utilisateur. */
++  teams: Team[];
++  activeTeamId: string;
++  season: string;
++  /** Début proposé à la création. */
++  startsOn: string;
++}) {
++  const { theme } = useTheme();
++  const c = theme.colors;
++  const [name, setName] = useState('');
++  const [start, setStart] = useState('');
++  const [mid, setMid] = useState('');
++  const [end, setEnd] = useState('');
++  const [teamIds, setTeamIds] = useState<string[]>([]);
++  const [saving, setSaving] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++
++  useEffect(() => {
++    if (!visible) return;
++    const dates = cycle ?? { starts_on: startsOn, ...defaultCycleDates(startsOn) };
++    setName(cycle?.name ?? 'Cycle');
++    setStart(isoToFr(dates.starts_on));
++    setMid(isoToFr(dates.midpoint_on));
++    setEnd(isoToFr(dates.ends_on));
++    setTeamIds(cycle?.team_ids ?? [activeTeamId]);
++    setError(null);
++  }, [visible, cycle, activeTeamId, startsOn]);
++
++  const changeStart = (text: string) => {
++    setStart(text);
++    const iso = frToIso(text);
++    if (!iso || cycle) return; // en modification, les autres dates sont un choix déjà fait
++    const next = defaultCycleDates(iso);
++    setMid(isoToFr(next.midpoint_on));
++    setEnd(isoToFr(next.ends_on));
++  };
++
++  const iso = { s: frToIso(start), m: frToIso(mid), e: frToIso(end) };
++  const wrong = (text: string, value: string | null) => (text.length >= 10 && !value ? 'Format attendu : JJ/MM/AAAA' : undefined);
++  const ready = !!name.trim() && !!iso.s && !!iso.m && !!iso.e && teamIds.length > 0;
++
++  const save = async () => {
++    if (!iso.s || !iso.m || !iso.e) return;
++    setSaving(true);
++    setError(null);
++    try {
++      await saveCycle({
++        id: cycle?.id ?? null, name, season: cycle?.season ?? season,
++        starts_on: iso.s, midpoint_on: iso.m, ends_on: iso.e, team_ids: teamIds,
++      });
++      onSaved();
++    } catch (e) {
++      setError(e instanceof Error ? e.message : 'Cycle non enregistré');
++    } finally {
++      setSaving(false);
++    }
++  };
++
++  return (
++    <Sheet visible={visible} onClose={onClose} title={cycle ? 'Modifier le cycle' : 'Nouveau cycle'} maxHeight="88%">
++      <View style={{ gap: theme.space.lg }}>
++        <Input label="Nom" value={name} onChangeText={setName} maxLength={60} />
++        <Field label="Équipes" hint="Un joueur présent dans deux équipes garde un seul plan.">
++          <View style={{ gap: theme.space.sm }}>
++            {teams.map((t) => {
++              const on = teamIds.includes(t.id);
++              return (
++                <Pressable
++                  key={t.id}
++                  onPress={() => setTeamIds((prev) => (on ? prev.filter((x) => x !== t.id) : [...prev, t.id]))}
++                  accessibilityRole="checkbox"
++                  accessibilityState={{ checked: on }}
++                  accessibilityLabel={t.name}
++                  style={{ flexDirection: 'row', alignItems: 'center', gap: theme.space.md, minHeight: 44 }}
++                >
++                  <Ionicons name={on ? 'checkbox' : 'square-outline'} size={22} color={on ? c.accent.default : c.text.tertiary} />
++                  <Text variant="body">{t.name}</Text>
++                </Pressable>
++              );
++            })}
++          </View>
++        </Field>
++        <Input label="Début" value={start} onChangeText={changeStart} placeholder="JJ/MM/AAAA" keyboardType="numbers-and-punctuation" error={wrong(start, iso.s)} />
++        <Input label="Point à mi-parcours" value={mid} onChangeText={setMid} placeholder="JJ/MM/AAAA" keyboardType="numbers-and-punctuation" error={wrong(mid, iso.m)} />
++        <Input label="Fin" value={end} onChangeText={setEnd} placeholder="JJ/MM/AAAA" keyboardType="numbers-and-punctuation" error={wrong(end, iso.e)} />
++        {error && <Text variant="callout" tone="negative" accessibilityRole="alert">{error}</Text>}
++        <Button label={cycle ? 'Enregistrer' : 'Créer le cycle'} onPress={save} loading={saving} disabled={!ready || saving} size="lg" block />
++      </View>
++    </Sheet>
++  );
++}
+--- /dev/null
++++ b/mobile/components/development/PlanSummaryCard.tsx
+@@ -0,0 +1,55 @@
++/** Première section de la fiche joueur côté staff : l'état du plan et l'accès direct. */
++import { useCallback, useState } from 'react';
++import { useFocusEffect, useRouter } from 'expo-router';
++import { format } from 'date-fns';
++import { Button, EmptyState, SkeletonList, Text } from '../ui';
++import { currentCycle, getPlayerPlan, getTeamCycles, type DevelopmentCycle, type StaffPlan } from '../../lib/services/developmentPlans';
++
++export function PlanSummaryCard({ playerId, playerName, teamId }: { playerId: string; playerName: string; teamId: string }) {
++  const router = useRouter();
++  const [cycle, setCycle] = useState<DevelopmentCycle | null>(null);
++  const [plan, setPlan] = useState<StaffPlan | null>(null);
++  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
++
++  const load = useCallback(async () => {
++    try {
++      const current = currentCycle(await getTeamCycles(teamId), format(new Date(), 'yyyy-MM-dd'));
++      setPlan(current ? await getPlayerPlan(playerId, current.id) : null);
++      setCycle(current);
++      setState('ready');
++    } catch {
++      setState('error');
++    }
++  }, [playerId, teamId]);
++
++  useFocusEffect(useCallback(() => { void load(); }, [load]));
++
++  if (state === 'loading') return <SkeletonList rows={2} />;
++  if (state === 'error') {
++    return <EmptyState icon="cloud-offline-outline" title="Le plan ne se charge pas" tone="negative" compact action={{ label: 'Réessayer', onPress: () => { void load(); } }} />;
++  }
++  if (!cycle) {
++    return <EmptyState icon="flag-outline" title="Aucun cycle en cours" compact action={{ label: 'Créer un cycle', onPress: () => router.push('/(tabs)/squad/cycle') }} />;
++  }
++  return (
++    <>
++      {plan ? (
++        <>
++          <Text variant="headline">{plan.role_title || 'Rôle à définir'}</Text>
++          {plan.objectives.map((o) => (
++            <Text key={o.id} variant="body" tone="secondary">Axe {o.position} : {o.title || 'à compléter'}</Text>
++          ))}
++        </>
++      ) : (
++        <Text variant="body" tone="secondary">Aucun plan sur « {cycle.name} ».</Text>
++      )}
++      <Button
++        label={plan ? 'Ouvrir le plan' : 'Préparer le plan'}
++        variant="secondary"
++        icon="flag-outline"
++        onPress={() => router.push({ pathname: '/(tabs)/squad/plan', params: { playerId, cycleId: cycle.id, name: playerName } })}
++        block
++      />
++    </>
++  );
++}
+--- /dev/null
++++ b/mobile/app/(tabs)/squad/cycle.tsx
+@@ -0,0 +1,204 @@
++/** Vue du cycle : ce qu'il reste à faire, joueur par joueur. */
++import { useCallback, useMemo, useState } from 'react';
++import { Alert, View } from 'react-native';
++import { useFocusEffect, useRouter } from 'expo-router';
++import { addDays, format, parseISO } from 'date-fns';
++import { useTheme } from '../../../contexts/ThemeContext';
++import { useActiveTeam } from '../../../contexts/ActiveTeamContext';
++import { useActiveSeason } from '../../../contexts/ActiveSeasonContext';
++import { haptics } from '../../../lib/design/haptics';
++import { isDeviceOffline } from '../../../lib/offline/networkReachability';
++import { Badge, Button, Card, ChipGroup, EmptyState, Screen, SkeletonList, Text } from '../../../components/ui';
++import { CycleFormSheet } from '../../../components/development/CycleFormSheet';
++import {
++  MOMENT_LABELS,
++  closeCycle,
++  currentCycle,
++  getCycleOverview,
++  getTeamCycles,
++  openReview,
++  type CycleRow,
++  type DevelopmentCycle,
++} from '../../../lib/services/developmentPlans';
++import {
++  cyclePeriod,
++  isoToFr,
++  matchesFilter,
++  nextGroupMoment,
++  rowMoment,
++  rowStatus,
++  urgency,
++  type CycleFilter,
++} from '../../../lib/developmentCycle';
++
++const FILTERS: { value: CycleFilter; label: string }[] = [
++  { value: 'all', label: 'Tous' },
++  { value: 'none', label: 'Sans plan' },
++  { value: 'unread', label: 'Non lu' },
++  { value: 'todo', label: 'Point à faire' },
++];
++
++export default function CycleScreen() {
++  const router = useRouter();
++  const { theme } = useTheme();
++  const { activeTeamId, teams, canEditTeam, canEditActiveTeam } = useActiveTeam();
++  const { activeSeason } = useActiveSeason();
++  const today = format(new Date(), 'yyyy-MM-dd');
++
++  const [cycle, setCycle] = useState<DevelopmentCycle | null>(null);
++  // Deux cycles ouverts se suivent quand le premier attend encore des bilans.
++  const [openCycles, setOpenCycles] = useState<DevelopmentCycle[]>([]);
++  const [chosenId, setChosenId] = useState<string | null>(null);
++  const [rows, setRows] = useState<CycleRow[]>([]);
++  const [filter, setFilter] = useState<CycleFilter>('all');
++  const [loading, setLoading] = useState(true);
++  const [refreshing, setRefreshing] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++  const [form, setForm] = useState<'create' | 'edit' | null>(null);
++  const [busy, setBusy] = useState(false);
++
++  const load = useCallback(async () => {
++    if (!activeTeamId || !canEditActiveTeam) { setLoading(false); return; }
++    try {
++      const open = (await getTeamCycles(activeTeamId)).filter((c) => !c.closed_at);
++      const current = open.find((c) => c.id === chosenId) ?? currentCycle(open, today);
++      setOpenCycles(open);
++      setRows(current ? await getCycleOverview(current.id) : []);
++      setCycle(current);
++      setError(null);
++    } catch (e) {
++      setError((await isDeviceOffline()) ? 'Tu es hors ligne.' : e instanceof Error ? e.message : 'Le cycle ne se charge pas.');
++    } finally {
++      setLoading(false);
++      setRefreshing(false);
++    }
++  }, [activeTeamId, canEditActiveTeam, today, chosenId]);
++
++  useFocusEffect(useCallback(() => { void load(); }, [load]));
++
++  const visible = useMemo(
++    () => rows.filter((r) => matchesFilter(r, filter)).sort((a, b) => urgency(a) - urgency(b) || a.last_name.localeCompare(b.last_name, 'fr')),
++    [rows, filter],
++  );
++  const options = FILTERS.map((f) => ({ ...f, label: `${f.label} ${rows.filter((r) => matchesFilter(r, f.value)).length}` }));
++  const next = nextGroupMoment(rows);
++  const toOpen = next
++    ? rows.filter((r) => r.status === 'shared' && !r.starts_on && !(next === 'midpoint' ? r.midpoint_opened_at : r.final_opened_at)).length
++    : 0;
++
++  const act = async (action: () => Promise<unknown>, failure: string) => {
++    setBusy(true);
++    try {
++      await action();
++      haptics.success();
++      await load();
++    } catch (e) {
++      haptics.error();
++      Alert.alert(failure, e instanceof Error ? e.message : 'Une erreur est survenue.');
++    } finally {
++      setBusy(false);
++    }
++  };
++
++  const confirmOpen = () => {
++    if (!cycle || !next) return;
++    Alert.alert(`Ouvrir le ${MOMENT_LABELS[next].toLowerCase()} ?`, `${toOpen} joueur${toOpen > 1 ? 's' : ''} à prévenir. Les joueurs aux dates décalées ne sont pas concernés.`, [
++      { text: 'Annuler', style: 'cancel' },
++      { text: 'Ouvrir', onPress: () => { void act(() => openReview(cycle.id, next), 'Point non ouvert'); } },
++    ]);
++  };
++
++  if (loading) return <Screen><SkeletonList rows={8} /></Screen>;
++
++  if (error) {
++    return (
++      <Screen>
++        <EmptyState icon="cloud-offline-outline" tone="negative" title={error} action={{ label: 'Réessayer', onPress: () => { setLoading(true); void load(); } }} />
++      </Screen>
++    );
++  }
++
++  if (!canEditActiveTeam) {
++    return <Screen><EmptyState icon="lock-closed-outline" title="Réservé au staff de cette équipe" /></Screen>;
++  }
++
++  return (
++    <>
++      <Screen onRefresh={() => { setRefreshing(true); void load(); }} refreshing={refreshing}>
++        {!cycle ? (
++          <EmptyState
++            icon="flag-outline"
++            title="Aucun cycle en cours"
++            description="Un cycle fixe la période sur laquelle chaque joueur travaille ses axes. Six semaines par défaut."
++            action={{ label: 'Créer un cycle', onPress: () => setForm('create') }}
++          />
++        ) : (
++          <View style={{ gap: theme.space.md, paddingTop: theme.space.lg }}>
++            <View style={{ gap: theme.space.xs }}>
++              <Text variant="title" accessibilityRole="header">{cycle.name}</Text>
++              <Text variant="callout" tone="secondary">{cyclePeriod(cycle)}, point le {isoToFr(cycle.midpoint_on)}</Text>
++            </View>
++
++            {openCycles.length > 1 && (
++              <ChipGroup label="Choisir le cycle" options={openCycles.map((c) => ({ value: c.id, label: `${c.name}, ${isoToFr(c.starts_on)}` }))} value={cycle.id} onChange={setChosenId} />
++            )}
++
++            <ChipGroup label="Filtrer les joueurs" options={options} value={filter} onChange={setFilter} />
++
++            {next && (
++              <Button label={`Ouvrir le ${MOMENT_LABELS[next].toLowerCase()}`} variant="secondary" icon="megaphone-outline" onPress={confirmOpen} disabled={busy} block />
++            )}
++
++            {visible.length === 0 && <EmptyState icon="checkmark-done-outline" title="Rien à faire ici" compact />}
++            {visible.map((r) => {
++              const m = rowMoment(r);
++              const gap = m ? r[m].max_gap : null;
++              const status = rowStatus(r);
++              const name = `${r.first_name} ${r.last_name}`;
++              return (
++                <Card
++                  key={r.player_id}
++                  variant="raised"
++                  padding="md"
++                  accessibilityLabel={`${name}, ${status}`}
++                  onPress={() => router.push({ pathname: '/(tabs)/squad/plan', params: { playerId: r.player_id, cycleId: cycle.id, name } })}
++                  style={{ gap: theme.space.xs }}
++                >
++                  <Text variant="headline">{name}</Text>
++                  <Text variant="callout" tone="secondary">{status}</Text>
++                  {r.objectives.filter(Boolean).length > 0 && (
++                    <Text variant="callout" tone="tertiary">{r.objectives.filter(Boolean).join(' · ')}</Text>
++                  )}
++                  {gap !== null && gap > 0 && (
++                    <View style={{ alignSelf: 'flex-start' }}>
++                      <Badge label="Écart à discuter" tone="warning" size="sm" icon="chatbubbles-outline" />
++                    </View>
++                  )}
++                </Card>
++              );
++            })}
++
++            <Button label="Modifier les dates ou les équipes" variant="ghost" icon="create-outline" onPress={() => setForm('edit')} disabled={busy} />
++            {!openCycles.some((c) => c.starts_on > cycle.ends_on) && (
++              <Button label="Préparer le cycle suivant" variant="ghost" icon="add" onPress={() => setForm('create')} disabled={busy} />
++            )}
++            {rows.length > 0 && !rows.some((r) => r.status === 'shared') && cycle.ends_on <= today && (
++              <Button label="Terminer le cycle" variant="secondary" onPress={() => { void act(() => closeCycle(cycle.id), 'Cycle non terminé'); }} disabled={busy} block />
++            )}
++          </View>
++        )}
++      </Screen>
++
++      <CycleFormSheet
++        visible={form !== null}
++        onClose={() => setForm(null)}
++        onSaved={() => { setForm(null); void load(); }}
++        cycle={form === 'edit' ? cycle : null}
++        teams={teams.filter((t) => canEditTeam(t.id))}
++        activeTeamId={activeTeamId}
++        season={activeSeason}
++        startsOn={form === 'create' && cycle && cycle.ends_on >= today ? format(addDays(parseISO(cycle.ends_on), 1), 'yyyy-MM-dd') : today}
++      />
++    </>
++  );
++}
+--- /dev/null
++++ b/mobile/app/(tabs)/squad/plan.tsx
+@@ -0,0 +1,350 @@
++/** Plan d'un joueur sur un cycle, côté staff : préparer, partager, faire le point, clore. */
++import { useCallback, useEffect, useState } from 'react';
++import { Alert, KeyboardAvoidingView, Platform, View } from 'react-native';
++import { Stack, useLocalSearchParams } from 'expo-router';
++import { useTheme } from '../../../contexts/ThemeContext';
++import { useLeaveGuard } from '../../../hooks/useLeaveGuard';
++import { usePlanSaver, type SaveState } from '../../../hooks/usePlanSaver';
++import { haptics } from '../../../lib/design/haptics';
++import { isDeviceOffline } from '../../../lib/offline/networkReachability';
++import { Badge, Button, Card, ChipGroup, EmptyState, Input, Screen, Section, SkeletonDetail, Text } from '../../../components/ui';
++import { PlanEditor } from '../../../components/development/PlanEditor';
++import { PlanReadView } from '../../../components/development/PlanReadView';
++import { ReviewSheet } from '../../../components/development/ReviewSheet';
++import {
++  MOMENT_LABELS,
++  OUTCOMES,
++  closePlan,
++  findReview,
++  getPlayerPlan,
++  missingForShare,
++  openMoment,
++  openReview,
++  publishReview,
++  saveStaffNote,
++  sharePlan,
++  startPlan,
++  submitStaffReview,
++  toDraft,
++  type ObjectiveOutcome,
++  type PlanDraft,
++  type ReviewMoment,
++  type StaffPlan,
++} from '../../../lib/services/developmentPlans';
++
++const SAVE_LABEL: Record<SaveState, string> = {
++  saved: 'Enregistré',
++  dirty: 'Non enregistré',
++  saving: 'Enregistrement…',
++  error: 'Non enregistré',
++  conflict: 'Modifié ailleurs',
++};
++
++const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Une erreur est survenue.');
++
++export default function PlayerPlanScreen() {
++  const { playerId, cycleId, name } = useLocalSearchParams<{ playerId: string; cycleId: string; name?: string }>();
++  const { theme } = useTheme();
++  const [plan, setPlan] = useState<StaffPlan | null>(null);
++  const [loading, setLoading] = useState(true);
++  const [error, setError] = useState<string | null>(null);
++  const [starting, setStarting] = useState(false);
++
++  const load = useCallback(async () => {
++    try {
++      setPlan(await getPlayerPlan(playerId, cycleId));
++      setError(null);
++    } catch (e) {
++      setError((await isDeviceOffline()) ? 'Tu es hors ligne.' : messageOf(e));
++    } finally {
++      setLoading(false);
++    }
++  }, [playerId, cycleId]);
++
++  useEffect(() => { void load(); }, [load]);
++
++  const start = async (copyPrevious: boolean) => {
++    setStarting(true);
++    try {
++      await startPlan(cycleId, playerId, copyPrevious);
++      await load();
++    } catch (e) {
++      Alert.alert('Plan non créé', messageOf(e));
++    } finally {
++      setStarting(false);
++    }
++  };
++
++  return (
++    <KeyboardAvoidingView
++      style={{ flex: 1, backgroundColor: theme.colors.bg.canvas }}
++      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
++      keyboardVerticalOffset={90}
++    >
++      <Stack.Screen options={{ title: name || 'Plan du joueur' }} />
++      {loading ? (
++        <Screen><SkeletonDetail /></Screen>
++      ) : error ? (
++        <Screen>
++          <EmptyState icon="cloud-offline-outline" tone="negative" title={error}
++            action={{ label: 'Réessayer', onPress: () => { setLoading(true); void load(); } }} />
++        </Screen>
++      ) : !plan ? (
++        <Screen>
++          <EmptyState
++            icon="flag-outline"
++            title="Aucun plan sur ce cycle"
++            description="« Reprendre le précédent » garde le rôle, les points forts et les axes à poursuivre."
++            action={{ label: starting ? 'Création…' : 'Reprendre le précédent', onPress: () => { if (!starting) void start(true); } }}
++            secondaryAction={{ label: 'Partir de zéro', onPress: () => { if (!starting) void start(false); } }}
++          />
++        </Screen>
++      ) : (
++        // La clé remonte l'éditeur quand le serveur a une version plus récente que lui.
++        <LoadedPlan key={`${plan.id}-${plan.version}-${plan.status}`} plan={plan} reload={load} />
++      )}
++    </KeyboardAvoidingView>
++  );
++}
++
++function LoadedPlan({ plan, reload }: { plan: StaffPlan; reload: () => Promise<void> }) {
++  const { theme } = useTheme();
++  const isDraft = plan.status === 'draft';
++  const [draft, setDraft] = useState<PlanDraft>(() => toDraft(plan));
++  const [editing, setEditing] = useState(isDraft);
++  const [busy, setBusy] = useState(false);
++  const [reviewing, setReviewing] = useState(false);
++  const { state, message, change, flush } = usePlanSaver(plan.id, plan.version, isDraft);
++
++  useLeaveGuard(state !== 'saved' && state !== 'saving', {
++    title: 'Quitter sans enregistrer ?',
++    message: 'Tes dernières modifications ne sont pas enregistrées.',
++    stay: 'Rester',
++    leave: 'Quitter',
++  });
++
++  const run = async (action: () => Promise<unknown>, failure: string) => {
++    setBusy(true);
++    try {
++      await action();
++    } catch (e) {
++      haptics.error();
++      Alert.alert(failure, messageOf(e));
++      return; // pas de rechargement : il effacerait une saisie non enregistrée
++    } finally {
++      setBusy(false);
++    }
++    haptics.success();
++    await reload();
++  };
++
++  const edit = (next: PlanDraft) => { setDraft(next); change(next); };
++
++  const share = () => {
++    const missing = missingForShare(draft);
++    if (missing) { Alert.alert('Plan incomplet', missing); return; }
++    Alert.alert('Partager ce plan ?', 'Le joueur le verra dans Ma fiche. Ta note staff reste invisible.', [
++      { text: 'Annuler', style: 'cancel' },
++      {
++        text: 'Partager',
++        onPress: () => { void run(async () => {
++          // Sans ce garde-fou, on partagerait un plan dont la dernière phrase n'est pas partie.
++          if (!(await flush())) throw new Error('Tes dernières modifications ne sont pas enregistrées.');
++          await sharePlan(plan.id);
++        }, 'Plan non partagé'); },
++      },
++    ]);
++  };
++
++  const moment = openMoment(plan);
++  const lockedPositions = plan.objectives.filter((o) => o.reviews.length > 0).map((o) => o.position);
++
++  return (
++    <>
++      <Screen>
++        <View style={{ gap: theme.space.md, paddingTop: theme.space.lg }}>
++          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.space.sm, alignItems: 'center' }}>
++            <Badge label={isDraft ? 'Brouillon' : plan.status === 'closed' ? 'Terminé' : 'Partagé'} tone={isDraft ? 'warning' : 'accent'} />
++            {plan.status === 'shared' && (
++              <Badge
++                label={plan.acknowledged_at ? 'Lu' : 'Non lu'}
++                tone={plan.acknowledged_at ? 'positive' : 'neutral'}
++                icon={plan.acknowledged_at ? 'checkmark-outline' : 'time-outline'}
++              />
++            )}
++            {editing && <Text variant="callout" tone="secondary" accessibilityLiveRegion="polite">{SAVE_LABEL[state]}</Text>}
++          </View>
++
++          {message && (
++            <Card variant="flat" padding="md" style={{ gap: theme.space.sm }}>
++              <Text variant="callout" tone="negative" accessibilityRole="alert">{message}</Text>
++              {state === 'conflict' ? (
++                <Button label="Recharger la dernière version" variant="secondary" onPress={() => { void reload(); }} />
++              ) : (
++                <Button label="Réessayer" variant="secondary" onPress={() => { void flush(); }} />
++              )}
++            </Card>
++          )}
++
++          {editing ? (
++            <PlanEditor value={draft} onChange={edit} lockedPositions={lockedPositions} />
++          ) : (
++            <PlanReadView plan={plan} viewer="staff" />
++          )}
++
++          {isDraft && <Button label="Partager au joueur" icon="paper-plane-outline" onPress={share} loading={busy} disabled={busy} size="lg" block />}
++
++          {plan.status === 'shared' && editing && (
++            <View style={{ gap: theme.space.sm }}>
++              <Button
++                label="Mettre à jour le plan"
++                onPress={() => {
++                  const missing = missingForShare(draft);
++                  if (missing) { Alert.alert('Plan incomplet', missing); return; }
++                  void flush().then((ok) => { if (ok) { haptics.success(); void reload(); setEditing(false); } });
++                }}
++                loading={state === 'saving'}
++                disabled={state === 'saved' || state === 'saving'}
++                size="lg"
++                block
++              />
++              <Text variant="caption" tone="tertiary">Changer un axe demande au joueur une nouvelle lecture.</Text>
++            </View>
++          )}
++
++          {plan.status === 'shared' && !editing && (
++            <SharedActions plan={plan} moment={moment} busy={busy} run={run}
++              onReview={() => setReviewing(true)} onEdit={() => setEditing(true)} />
++          )}
++
++          <StaffNote planId={plan.id} initial={plan.staff_note} />
++        </View>
++      </Screen>
++
++      {moment && (
++        <ReviewSheet
++          visible={reviewing}
++          onClose={() => setReviewing(false)}
++          author="staff"
++          moment={moment}
++          objectives={plan.objectives}
++          submit={submitStaffReview}
++          onDone={() => { setReviewing(false); void reload(); }}
++        />
++      )}
++    </>
++  );
++}
++
++function SharedActions({ plan, moment, busy, run, onReview, onEdit }: {
++  plan: StaffPlan;
++  moment: ReviewMoment | null;
++  busy: boolean;
++  run: (action: () => Promise<unknown>, failure: string) => Promise<void>;
++  onReview: () => void;
++  onEdit: () => void;
++}) {
++  const { theme } = useTheme();
++  const [outcomes, setOutcomes] = useState<Record<number, ObjectiveOutcome>>({});
++  const staffDone = moment ? plan.objectives.every((o) => findReview(o, moment, 'staff')) : false;
++  const finalPublished = plan.objectives.length > 0 && plan.objectives.every((o) => findReview(o, 'final', 'staff')?.published_at);
++  const next: ReviewMoment | null = moment ? null : !plan.midpoint_opened_at ? 'midpoint' : !plan.final_opened_at ? 'final' : null;
++
++  return (
++    <View style={{ gap: theme.space.md }}>
++      {moment && !staffDone && (
++        <Button label={`Donner mon avis, ${MOMENT_LABELS[moment].toLowerCase()}`} onPress={onReview} size="lg" block />
++      )}
++      {moment && staffDone && (
++        <>
++          <Button
++            label="Publier au joueur"
++            icon="paper-plane-outline"
++            onPress={() => { void run(() => publishReview(plan.id, moment), 'Point non publié'); }}
++            loading={busy}
++            disabled={busy}
++            size="lg"
++            block
++          />
++          {plan.objectives.some((o) => !findReview(o, moment, 'player')) && (
++            <Text variant="callout" tone="secondary">Le joueur n&apos;a pas répondu partout. Après publication, il ne pourra plus le faire.</Text>
++          )}
++        </>
++      )}
++
++      {finalPublished && (
++        <Card variant="raised" padding="lg" style={{ gap: theme.space.lg }}>
++          <Text variant="headline">Décision par axe</Text>
++          {plan.objectives.map((o) => (
++            <View key={o.id} style={{ gap: theme.space.sm }}>
++              <Text variant="body">{o.title}</Text>
++              <ChipGroup label={`Décision pour ${o.title}`} options={OUTCOMES} value={(outcomes[o.position] ?? '') as ObjectiveOutcome}
++                onChange={(v) => setOutcomes((prev) => ({ ...prev, [o.position]: v }))} />
++            </View>
++          ))}
++          <Button
++            label="Terminer le plan"
++            onPress={() => { void run(() => closePlan(plan.id, outcomes), 'Plan non terminé'); }}
++            loading={busy}
++            disabled={busy || plan.objectives.some((o) => !outcomes[o.position])}
++            block
++          />
++        </Card>
++      )}
++
++      {next && (
++        <Button label={`Ouvrir le ${MOMENT_LABELS[next].toLowerCase()} pour ce joueur`} variant="secondary"
++          onPress={() => { void run(() => openReview(plan.cycle_id, next, plan.id), 'Point non ouvert'); }} disabled={busy} block />
++      )}
++      <Button label="Modifier le plan" variant="secondary" icon="create-outline" onPress={onEdit} disabled={busy} block />
++      {!finalPublished && (
++        <Button
++          label="Clore sans bilan"
++          variant="ghost"
++          disabled={busy}
++          onPress={() =>
++            Alert.alert('Clore sans bilan ?', 'Pour un joueur qui quitte le groupe. Le plan reste dans son historique.', [
++              { text: 'Annuler', style: 'cancel' },
++              { text: 'Clore', style: 'destructive', onPress: () => { void run(() => closePlan(plan.id), 'Plan non clos'); } },
++            ])
++          }
++        />
++      )}
++    </View>
++  );
++}
++
++function StaffNote({ planId, initial }: { planId: string; initial: string }) {
++  const [note, setNote] = useState(initial);
++  const [saved, setSaved] = useState(initial);
++  const [error, setError] = useState(false);
++
++  const save = async () => {
++    if (note === saved) return;
++    const sent = note;
++    try {
++      await saveStaffNote(planId, sent);
++      setSaved(sent);
++      setError(false);
++    } catch {
++      setError(true);
++    }
++  };
++
++  return (
++    <Section title="Note du staff" subtitle="Jamais visible du joueur.">
++      <Input
++        label="Note"
++        value={note}
++        onChangeText={setNote}
++        onBlur={() => { void save(); }}
++        maxLength={4000}
++        multiline
++        inputStyle={{ minHeight: 96, textAlignVertical: 'top', paddingTop: 12 }}
++        hint={note === saved ? 'Enregistré' : 'Enregistrée quand tu quittes le champ'}
++        error={error ? 'Note non enregistrée' : undefined}
++      />
++      {error && <Button label="Réessayer" variant="secondary" onPress={() => { void save(); }} />}
++    </Section>
++  );
++}
+--- a/mobile/app/(tabs)/squad/_layout.tsx
++++ b/mobile/app/(tabs)/squad/_layout.tsx
+@@ -14,6 +14,11 @@
+   return (
+     <>
+       <IconButton
++        icon="flag-outline"
++        label="Cycle en cours"
++        onPress={() => router.push('/(tabs)/squad/cycle')}
++      />
++      <IconButton
+         icon="cloud-upload-outline"
+         label="Importer un effectif"
+         onPress={() => router.push('/(tabs)/squad/import-players')}
+@@ -72,6 +77,8 @@
+       <Stack.Screen name="new-player" options={{ title: 'Nouveau joueur' }} />
+       <Stack.Screen name="import-players" options={{ title: 'Importer un effectif' }} />
+       <Stack.Screen name="[playerId]" options={{ title: 'Joueur' }} />
++      <Stack.Screen name="cycle" options={{ title: 'Cycle en cours' }} />
++      <Stack.Screen name="plan" options={{ title: 'Plan du joueur' }} />
+       <Stack.Screen name="season-planning" options={{ headerShown: false }} />
+     </Stack>
+   );
+--- a/mobile/app/(tabs)/squad/index.tsx
++++ b/mobile/app/(tabs)/squad/index.tsx
+@@ -281,6 +281,13 @@
+           {canEditActiveTeam && (
+             <>
+               <Button
++                label="Cycle en cours"
++                icon="flag-outline"
++                variant="secondary"
++                size="sm"
++                onPress={() => router.push('/(tabs)/squad/cycle')}
++              />
++              <Button
+                 label="Importer"
+                 icon="cloud-upload-outline"
+                 variant="secondary"
+--- a/mobile/app/(tabs)/squad/[playerId].tsx
++++ b/mobile/app/(tabs)/squad/[playerId].tsx
+@@ -23,6 +23,7 @@
+ import { getPlayerFeedbackHistory, type PlayerFeedbackRow } from '../../../lib/services/feedback';
+ import { supabase } from '../../../lib/supabase';
+ import type { Player, Team, PlayerEvent } from '../../../types';
++import { PlanSummaryCard } from '../../../components/development/PlanSummaryCard';
+ import { PlayerDetailView, type TrainingSession, type PlayerStats } from '../../../components/PlayerDetailView';
+ import {
+   Button,
+@@ -74,7 +75,7 @@
+   const { theme } = useTheme();
+   const c = theme.colors;
+   const router = useRouter();
+-  const { activeTeamId, teams: allTeams } = useActiveTeam();
++  const { activeTeamId, canEditActiveTeam, teams: allTeams } = useActiveTeam();
+   const { activeSeason } = useActiveSeason();
+ 
+   const [player, setPlayer]           = useState<Player | null>(null);
+@@ -340,6 +341,11 @@
+         matchFilter={matchFilter}
+         updatingTeamId={updatingTeamId}
+         isManager={true}
++        planSlot={
++          canEditActiveTeam && playerTeams.some((t) => t.id === activeTeamId) ? (
++            <PlanSummaryCard playerId={player.id} playerName={`${player.first_name} ${player.last_name}`} teamId={activeTeamId} />
++          ) : undefined
++        }
+         onMatchFilterChange={setMatchFilter}
+         onAddToTeam={handleAddToTeam}
+         onRemoveFromTeam={handleRemoveFromTeam}

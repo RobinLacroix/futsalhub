@@ -1,0 +1,1769 @@
+--- /dev/null
++++ b/lib/tactics/principles.ts
+@@ -0,0 +1,37 @@
++/**
++ * Nomenclature de jeu du club : 49 concepts, source `context/futsal.md`.
++ * Fichier IDENTIQUE en web (`lib/tactics/principles.ts`) et en mobile
++ * (`mobile/lib/tactics/principles.ts`) : modifier les deux ensemble.
++ * La base stocke le libellé en texte, une valeur hors liste reste valide.
++ */
++export const PRINCIPLE_GROUPS = [
++  {
++    label: 'Moyens offensifs',
++    items: ['Écran', 'Bloc', 'Diagonale', 'Parallèle', 'Une-deux', 'Passe et va', 'Coupe', 'Coupe de ligne',
++      'Porte arrière', 'Talonade', 'Alignement horizontal', 'Alignement vertical'],
++  },
++  {
++    label: 'Principes offensifs',
++    items: ['Ouvrir le jeu', 'Menacer le dos', 'Se démarquer', 'Jeu entre lignes', 'Accompagner',
++      'Forte pression forte aide', 'Vitesse et direction sans ballon', 'Agrandir le but', "Attaquer l'espace",
++      'Accélérer le jeu', "Masquer l'intention", 'Chercher le tir', 'Voyager avec le ballon',
++      'Créer une supériorité', 'Verticaliser', "Gagner l'axe", 'Ballon en mouvement', 'Finir les actions',
++      'Couper et libérer sous pression'],
++  },
++  {
++    label: 'Moyens défensifs',
++    items: ['Couverture', 'Saut défensif', 'Change défensif', "Rentrer dans le cercle d'intervention"],
++  },
++  {
++    label: 'Principes défensifs',
++    items: ['Fermer la ligne de passe', "Fermer l'axe côté opposé", 'Pression porteur', 'Triangle de perception',
++      "Orienter l'adversaire", 'Côté fort / côté faible', 'Ralentir la progression et les courses'],
++  },
++  {
++    label: 'Notions du référentiel',
++    items: ['3 solutions permanentes', 'Occuper le second poteau', 'Limiter les touches', 'Fixer la défense',
++      'Occuper les 3 couloirs', 'Ballon pressé / pas pressé', 'Contre-pressing'],
++  },
++] as const;
++
++export const PRINCIPLES: readonly string[] = PRINCIPLE_GROUPS.flatMap((g) => [...g.items]);
+--- /dev/null
++++ b/lib/services/developmentPlansService.ts
+@@ -0,0 +1,267 @@
++import { supabase } from '../supabaseClient';
++
++/** Plan individuel : cycles, plans, avis. Tout passe par RPC, les tables sont fermées. */
++
++export type PlanStatus = 'draft' | 'shared' | 'closed';
++export type ReviewMoment = 'midpoint' | 'final';
++export type ReviewLevel = 1 | 2 | 3 | 4;
++export type ObjectiveOutcome = 'acquired' | 'continued' | 'replaced';
++
++export const PLAN_LIMITS = { withBall: 3, withoutBall: 3, strengths: 2, objectives: 2 } as const;
++
++export const REVIEW_LEVELS: readonly { value: ReviewLevel; label: string }[] = [
++  { value: 1, label: 'Pas encore' },
++  { value: 2, label: 'Parfois' },
++  { value: 3, label: 'Souvent' },
++  { value: 4, label: 'Acquis' },
++];
++export const levelLabel = (level: number | null) => REVIEW_LEVELS.find((l) => l.value === level)?.label ?? '';
++
++export const MOMENT_LABELS: Record<ReviewMoment, string> = {
++  midpoint: 'Point à mi-parcours',
++  final: 'Bilan',
++};
++
++export const OUTCOMES: readonly { value: ObjectiveOutcome; label: string }[] = [
++  { value: 'acquired', label: 'Acquis' },
++  { value: 'continued', label: 'Poursuivre' },
++  { value: 'replaced', label: 'Remplacer' },
++];
++
++export interface DevelopmentCycle {
++  id: string;
++  name: string;
++  season: string;
++  starts_on: string;
++  midpoint_on: string;
++  ends_on: string;
++  closed_at: string | null;
++  team_ids: string[];
++}
++
++export interface ObjectiveReview {
++  moment: ReviewMoment;
++  author_kind: 'player' | 'staff';
++  published_at: string | null;
++  /** NULL quand `hidden` : le joueur a répondu, le staff pas encore. */
++  level: ReviewLevel | null;
++  comment: string | null;
++  hidden: boolean;
++  /** Les deux avis existent, ou le point est publié : plus rien ne se modifie. */
++  locked: boolean;
++}
++
++export interface PlanObjective {
++  id: string;
++  position: number;
++  title: string;
++  principle: string | null;
++  criterion: string;
++  player_action: string;
++  staff_commitment: string;
++  outcome: ObjectiveOutcome | null;
++  reviews: ObjectiveReview[];
++}
++
++interface PlanBase {
++  id: string;
++  status: PlanStatus;
++  role_title: string;
++  with_ball: string[];
++  without_ball: string[];
++  strengths: string[];
++  shared_at: string | null;
++  updated_at: string;
++  acknowledged_at: string | null;
++  midpoint_opened_at: string | null;
++  final_opened_at: string | null;
++  objectives: PlanObjective[];
++}
++
++export interface MyPlan extends PlanBase {
++  cycle_name: string;
++  starts_on: string;
++  ends_on: string;
++}
++
++export interface StaffPlan extends PlanBase {
++  cycle_id: string;
++  player_id: string;
++  version: number;
++  /** Dates propres : joueur décalé seulement. */
++  starts_on: string | null;
++  ends_on: string | null;
++  staff_note: string;
++}
++
++export interface MomentProgress {
++  player_done: boolean;
++  staff_done: boolean;
++  published: boolean;
++  max_gap: number | null;
++}
++
++export interface CycleRow {
++  player_id: string;
++  first_name: string;
++  last_name: string;
++  number: number | null;
++  position: string | null;
++  has_account: boolean;
++  plan_id: string | null;
++  status: PlanStatus | null;
++  shared_at: string | null;
++  acknowledged_at: string | null;
++  midpoint_opened_at: string | null;
++  final_opened_at: string | null;
++  starts_on: string | null;
++  ends_on: string | null;
++  objectives: string[];
++  midpoint: MomentProgress;
++  final: MomentProgress;
++}
++
++export type ObjectiveDraft = Pick<
++  PlanObjective,
++  'title' | 'principle' | 'criterion' | 'player_action' | 'staff_commitment'
++>;
++
++export interface PlanDraft {
++  role_title: string;
++  with_ball: string[];
++  without_ball: string[];
++  strengths: string[];
++  objectives: ObjectiveDraft[];
++  starts_on: string | null;
++  ends_on: string | null;
++}
++
++/** Les RPC lèvent des messages en français, affichables tels quels. */
++export class PlanError extends Error {
++  constructor(message: string, readonly conflict: boolean) {
++    super(message);
++    this.name = 'PlanError';
++  }
++}
++
++async function call<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
++  const { data, error } = await supabase.rpc(fn, args);
++  if (error) throw new PlanError(error.message, error.code === 'PT409');
++  return data as T;
++}
++
++// ── Staff ────────────────────────────────────────────────────────────────────
++
++export const getTeamCycles = (teamId: string) =>
++  call<DevelopmentCycle[]>('get_team_development_cycles', { p_team_id: teamId });
++
++export const saveCycle = (c: Omit<DevelopmentCycle, 'id' | 'closed_at'> & { id: string | null }) =>
++  call<string>('save_development_cycle', {
++    p_cycle_id: c.id,
++    p_name: c.name,
++    p_season: c.season,
++    p_starts_on: c.starts_on,
++    p_midpoint_on: c.midpoint_on,
++    p_ends_on: c.ends_on,
++    p_team_ids: c.team_ids,
++  });
++
++export const closeCycle = (cycleId: string) => call<void>('close_development_cycle', { p_cycle_id: cycleId });
++
++export const getCycleOverview = (cycleId: string) => call<CycleRow[]>('get_cycle_overview', { p_cycle_id: cycleId });
++
++export const startPlan = (cycleId: string, playerId: string, copyPrevious: boolean) =>
++  call<string>('start_player_plan', { p_cycle_id: cycleId, p_player_id: playerId, p_copy_previous: copyPrevious });
++
++export const getPlayerPlan = (playerId: string, cycleId: string) =>
++  call<StaffPlan | null>('get_player_plan', { p_player_id: playerId, p_cycle_id: cycleId });
++
++export const savePlan = (planId: string, version: number, draft: PlanDraft) =>
++  call<number>('save_player_plan', { p_plan_id: planId, p_version: version, p_payload: draft });
++
++export const saveStaffNote = (planId: string, note: string) =>
++  call<void>('save_plan_staff_note', { p_plan_id: planId, p_note: note });
++
++export const sharePlan = (planId: string) => call<void>('share_player_plan', { p_plan_id: planId });
++
++/** Renvoie le nombre de plans ouverts. Sans `planId` : tout le cycle, hors joueurs décalés. */
++export const openReview = (cycleId: string, moment: ReviewMoment, planId?: string) =>
++  call<number>('open_plan_review', { p_cycle_id: cycleId, p_moment: moment, p_plan_id: planId ?? null });
++
++export const submitStaffReview = (objectiveId: string, moment: ReviewMoment, level: ReviewLevel, comment: string) =>
++  call<void>('submit_staff_objective_review', {
++    p_objective_id: objectiveId, p_moment: moment, p_level: level, p_comment: comment,
++  });
++
++export const publishReview = (planId: string, moment: ReviewMoment) =>
++  call<void>('publish_plan_review', { p_plan_id: planId, p_moment: moment });
++
++/** `outcomes` absent : clôture sans bilan (joueur parti). */
++export const closePlan = (planId: string, outcomes?: Record<number, ObjectiveOutcome>) =>
++  call<void>('close_player_plan', { p_plan_id: planId, p_outcomes: outcomes ?? null });
++
++// ── Joueur ───────────────────────────────────────────────────────────────────
++
++export const getMyPlan = () => call<MyPlan | null>('get_my_development_plan');
++
++export const acknowledgeMyPlan = (planId: string) => call<void>('acknowledge_my_plan', { p_plan_id: planId });
++
++export const submitMyReview = (objectiveId: string, moment: ReviewMoment, level: ReviewLevel, comment: string) =>
++  call<void>('submit_my_objective_review', {
++    p_objective_id: objectiveId, p_moment: moment, p_level: level, p_comment: comment,
++  });
++
++// ── Lecture commune ──────────────────────────────────────────────────────────
++
++export function findReview(o: PlanObjective, moment: ReviewMoment, author: 'player' | 'staff') {
++  return o.reviews.find((r) => r.moment === moment && r.author_kind === author);
++}
++
++/** Le moment ouvert et non publié, le bilan en priorité. */
++export function openMoment(plan: PlanBase): ReviewMoment | null {
++  if (plan.status !== 'shared') return null;
++  const published = (m: ReviewMoment) =>
++    plan.objectives.length > 0 && plan.objectives.every((o) => findReview(o, m, 'staff')?.published_at);
++  if (plan.final_opened_at && !published('final')) return 'final';
++  if (plan.midpoint_opened_at && !published('midpoint')) return 'midpoint';
++  return null;
++}
++
++/** Ce qui manque pour partager. Mêmes règles que `_assert_plan_complete` en base. */
++export function missingForShare(d: PlanDraft): string | null {
++  if (!d.role_title.trim()) return 'Il manque le rôle du joueur';
++  if (d.objectives.length === 0) return 'Il manque au moins un axe';
++  if (d.objectives.some((o) => !o.title.trim() || !o.criterion.trim())) {
++    return "Chaque axe a besoin d'un titre et d'un critère observable";
++  }
++  return null;
++}
++
++export function toDraft(p: StaffPlan): PlanDraft {
++  return {
++    role_title: p.role_title,
++    with_ball: p.with_ball,
++    without_ball: p.without_ball,
++    strengths: p.strengths,
++    starts_on: p.starts_on,
++    ends_on: p.ends_on,
++    objectives: p.objectives.map((o) => ({
++      title: o.title,
++      principle: o.principle,
++      criterion: o.criterion,
++      player_action: o.player_action,
++      staff_commitment: o.staff_commitment,
++    })),
++  };
++}
++
++/** Le cycle ouvert qui contient aujourd'hui, sinon le dernier à clore, sinon le prochain. */
++export function currentCycle(cycles: DevelopmentCycle[], today: string): DevelopmentCycle | null {
++  const open = cycles.filter((c) => !c.closed_at).sort((a, b) => a.starts_on.localeCompare(b.starts_on));
++  return (
++    open.find((c) => c.starts_on <= today && today <= c.ends_on) ??
++    open.filter((c) => c.ends_on < today).pop() ??
++    open[0] ??
++    null
++  );
++}
+--- /dev/null
++++ b/lib/developmentCycle.ts
+@@ -0,0 +1,75 @@
++import { addDays, format, isValid, parse } from 'date-fns';
++import type { CycleRow, DevelopmentCycle, ReviewMoment } from './services/developmentPlansService';
++
++/** Règles de la vue du cycle. Module pur, sans réseau ni React. */
++
++export type CycleFilter = 'all' | 'none' | 'unread' | 'todo';
++
++export const isoToFr = (iso: string) => format(parse(iso, 'yyyy-MM-dd', new Date()), 'dd/MM/yyyy');
++
++/** NULL si la date n'existe pas (31/02) ou n'est pas au format JJ/MM/AAAA. */
++export function frToIso(input: string): string | null {
++  if (!/^\d{2}\/\d{2}\/\d{4}$/.test(input.trim())) return null;
++  const d = parse(input.trim(), 'dd/MM/yyyy', new Date());
++  return isValid(d) ? format(d, 'yyyy-MM-dd') : null;
++}
++
++/** 6 semaines : point au début de la 4e, fin le dernier jour de la 6e. */
++export function defaultCycleDates(startIso: string) {
++  const start = parse(startIso, 'yyyy-MM-dd', new Date());
++  return {
++    midpoint_on: format(addDays(start, 21), 'yyyy-MM-dd'),
++    ends_on: format(addDays(start, 41), 'yyyy-MM-dd'),
++  };
++}
++
++/** Moment en cours pour ce joueur : ouvert et pas encore publié. */
++export function rowMoment(r: CycleRow): ReviewMoment | null {
++  if (r.status !== 'shared') return null;
++  if (r.final_opened_at && !r.final.published) return 'final';
++  if (r.midpoint_opened_at && !r.midpoint.published) return 'midpoint';
++  return null;
++}
++
++export function matchesFilter(r: CycleRow, f: CycleFilter): boolean {
++  if (f === 'none') return !r.plan_id;
++  if (f === 'unread') return r.status === 'shared' && !r.acknowledged_at && r.has_account;
++  if (f === 'todo') return rowMoment(r) !== null;
++  return true;
++}
++
++/** Ordre de ce qui reste à faire. Jamais par niveau : ce n'est pas un classement. */
++export function urgency(r: CycleRow): number {
++  if (!r.plan_id) return 0;
++  if (r.status === 'draft') return 1;
++  if (matchesFilter(r, 'unread')) return 2;
++  if (rowMoment(r)) return 3;
++  return r.status === 'closed' ? 5 : 4;
++}
++
++export function rowStatus(r: CycleRow): string {
++  if (!r.plan_id) return 'Aucun plan';
++  if (r.status === 'draft') return 'Brouillon';
++  if (r.status === 'closed') return 'Terminé';
++  const m = rowMoment(r);
++  if (m) {
++    const p = r[m];
++    if (p.staff_done && p.player_done) return 'Prêt à publier';
++    if (p.staff_done) return 'Avis du joueur attendu';
++    return p.player_done ? 'Avis du joueur reçu, le tien manque' : 'Deux avis attendus';
++  }
++  if (!r.has_account) return 'Sans compte, à lire avec lui';
++  return r.acknowledged_at ? 'Lu' : 'Non lu';
++}
++
++/** Prochain point à ouvrir pour le groupe. */
++export function nextGroupMoment(rows: CycleRow[]): ReviewMoment | null {
++  const shared = rows.filter((r) => r.status === 'shared' && !r.starts_on);
++  if (shared.some((r) => !r.midpoint_opened_at && !r.final_opened_at)) return 'midpoint';
++  // Pas de bilan proposé tant qu'un point à mi-parcours attend sa publication.
++  if (shared.some((r) => rowMoment(r) === 'midpoint')) return null;
++  if (shared.some((r) => !r.final_opened_at)) return 'final';
++  return null;
++}
++
++export const cyclePeriod = (c: DevelopmentCycle) => `du ${isoToFr(c.starts_on)} au ${isoToFr(c.ends_on)}`;
+--- /dev/null
++++ b/app/webapp/hooks/usePlanSaver.ts
+@@ -0,0 +1,73 @@
++import { useCallback, useEffect, useRef, useState } from 'react';
++import { PlanError, savePlan, type PlanDraft } from '@/lib/services/developmentPlansService';
++
++export type SaveState = 'saved' | 'dirty' | 'saving' | 'error' | 'conflict';
++
++/**
++ * Enregistre un plan sans jamais croiser deux écritures : une seule requête à la
++ * fois, et la dernière saisie remplace celles qui attendaient.
++ *
++ * `auto` : brouillon, 800 ms après la dernière frappe. Un plan déjà partagé ne
++ * s'enregistre que par `flush()`, sinon le joueur lirait des phrases à moitié
++ * écrites et recevrait une alerte par correction.
++ */
++export function usePlanSaver(planId: string, initialVersion: number, auto: boolean) {
++  const [state, setState] = useState<SaveState>('saved');
++  const [message, setMessage] = useState<string | null>(null);
++  const version = useRef(initialVersion);
++  const pending = useRef<PlanDraft | null>(null);
++  const running = useRef<Promise<boolean> | null>(null);
++  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
++
++  const drain = useCallback(async (): Promise<boolean> => {
++    while (pending.current) {
++      const draft = pending.current;
++      pending.current = null;
++      setState('saving');
++      try {
++        version.current = await savePlan(planId, version.current, draft);
++      } catch (e) {
++        pending.current = pending.current ?? draft; // rien n'est perdu, « Réessayer » repart d'ici
++        const conflict = e instanceof PlanError && e.conflict;
++        setState(conflict ? 'conflict' : 'error');
++        setMessage(e instanceof Error ? e.message : 'Enregistrement impossible');
++        return false;
++      }
++    }
++    setState('saved');
++    setMessage(null);
++    return true;
++  }, [planId]);
++
++  /** Vrai si tout est enregistré. */
++  const flush = useCallback((): Promise<boolean> => {
++    if (timer.current) clearTimeout(timer.current);
++    timer.current = null;
++    if (!running.current) {
++      running.current = drain().finally(() => { running.current = null; });
++    }
++    return running.current;
++  }, [drain]);
++
++  const change = useCallback((draft: PlanDraft) => {
++    pending.current = draft;
++    setState((s) => (s === 'conflict' ? s : 'dirty'));
++    if (timer.current) clearTimeout(timer.current);
++    if (auto) timer.current = setTimeout(() => { void flush(); }, 800);
++  }, [auto, flush]);
++
++  /** Abandonne la saisie en attente. */
++  const discard = useCallback(() => {
++    pending.current = null;
++    if (timer.current) clearTimeout(timer.current);
++    setState('saved');
++    setMessage(null);
++  }, []);
++
++  // Sortie d'écran d'un brouillon : la dernière phrase part quand même.
++  const autoRef = useRef(auto);
++  autoRef.current = auto;
++  useEffect(() => () => { if (autoRef.current && pending.current) void flush(); }, [flush]);
++
++  return { state, message, change, flush, discard };
++}
+--- /dev/null
++++ b/app/webapp/hooks/useUnsavedGuard.ts
+@@ -0,0 +1,23 @@
++import { useEffect } from 'react';
++
++/** Demande confirmation avant de quitter une saisie non enregistrée : onglet, liens et menu latéral. */
++export function useUnsavedGuard(active: boolean) {
++  useEffect(() => {
++    if (!active) return;
++    const onUnload = (e: BeforeUnloadEvent) => { e.preventDefault(); };
++    // Le menu navigue par router.push depuis des boutons : on intercepte le clic avant React.
++    const onClick = (e: MouseEvent) => {
++      const target = e.target instanceof Element ? e.target.closest('a[href], aside button') : null;
++      if (target && !window.confirm('Quitter sans enregistrer tes dernières modifications ?')) {
++        e.preventDefault();
++        e.stopPropagation();
++      }
++    };
++    window.addEventListener('beforeunload', onUnload);
++    document.addEventListener('click', onClick, true);
++    return () => {
++      window.removeEventListener('beforeunload', onUnload);
++      document.removeEventListener('click', onClick, true);
++    };
++  }, [active]);
++}
+--- /dev/null
++++ b/components/development/fields.tsx
+@@ -0,0 +1,80 @@
++'use client';
++
++/** Champs et boutons du plan individuel sur le web : libellé visible, aide et erreur reliées au champ. */
++import { useId, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
++import { useTheme } from '@/app/webapp/contexts/ThemeContext';
++
++export function TextField({ label, hint, error, value, onChange, onBlur, optional, multiline, type = 'text', maxLength, readOnly, rows = 2 }: {
++  label: string;
++  value: string;
++  onChange: (value: string) => void;
++  onBlur?: () => void;
++  hint?: string;
++  error?: string;
++  optional?: boolean;
++  multiline?: boolean;
++  type?: 'text' | 'date';
++  maxLength?: number;
++  readOnly?: boolean;
++  rows?: number;
++}) {
++  const id = useId();
++  const { theme } = useTheme();
++  const c = theme.colors;
++  const note = error ?? hint;
++  const props = {
++    id, value, maxLength, readOnly, onBlur,
++    'aria-describedby': note ? `${id}-note` : undefined,
++    'aria-invalid': error ? true : undefined,
++    onChange: (e: { target: { value: string } }) => onChange(e.target.value),
++    className: 'mt-1 block w-full min-h-11 rounded-lg px-3 py-2 text-base',
++    style: {
++      border: `1px solid ${error ? c.negative.default : c.border.strong}`,
++      background: readOnly ? c.bg.canvas : c.bg.surface,
++      color: c.text.primary,
++    } as CSSProperties,
++  };
++  return (
++    <div>
++      <label htmlFor={id} className="text-sm font-semibold">
++        {label}
++        {optional && <span className="font-normal" style={{ color: c.text.secondary }}> (facultatif)</span>}
++      </label>
++      {multiline ? <textarea rows={rows} {...props} /> : <input type={type} {...props} />}
++      {note && (
++        <p id={`${id}-note`} role={error ? 'alert' : undefined} className="mt-1 text-sm" style={{ color: error ? c.negative.default : c.text.secondary }}>
++          {note}
++        </p>
++      )}
++    </div>
++  );
++}
++
++export function Btn({ tone = 'secondary', className = '', ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { tone?: 'primary' | 'secondary' | 'quiet' }) {
++  const { theme } = useTheme();
++  const c = theme.colors;
++  const style: CSSProperties =
++    tone === 'primary' ? { background: c.accent.fill, color: c.text.onFill }
++      : tone === 'secondary' ? { background: c.bg.surface, color: c.text.primary, border: `1px solid ${c.border.strong}` }
++        : { color: c.text.primary, textDecoration: 'underline' };
++  return (
++    <button type="button" {...rest} style={style}
++      className={`min-h-11 cursor-pointer rounded-lg px-4 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${className}`} />
++  );
++}
++
++export function Panel({ title, children }: { title?: string; children: ReactNode }) {
++  const { theme } = useTheme();
++  const c = theme.colors;
++  return (
++    <section className="flex flex-col gap-4 rounded-xl p-4" style={{ background: c.bg.surface, border: `1px solid ${c.border.subtle}`, color: c.text.primary }}>
++      {title && <h2 className="text-lg font-bold">{title}</h2>}
++      {children}
++    </section>
++  );
++}
++
++export function ErrorNote({ children }: { children: ReactNode }) {
++  const { theme } = useTheme();
++  return <p role="alert" className="text-base" style={{ color: theme.colors.negative.default }}>{children}</p>;
++}
+--- /dev/null
++++ b/components/development/PlanDocument.tsx
+@@ -0,0 +1,69 @@
++'use client';
++
++/** Lecture d'un plan sur le web, dans l'espace joueur et sur la fiche imprimable du staff. */
++import { useTheme } from '@/app/webapp/contexts/ThemeContext';
++import {
++  MOMENT_LABELS,
++  OUTCOMES,
++  findReview,
++  levelLabel,
++  type MyPlan,
++  type ReviewMoment,
++  type StaffPlan,
++} from '@/lib/services/developmentPlansService';
++
++const MOMENTS: ReviewMoment[] = ['midpoint', 'final'];
++
++function List({ label, items }: { label: string; items: string[] }) {
++  if (items.length === 0) return null;
++  return (
++    <div className="mt-3">
++      <h4 className="text-sm font-semibold">{label}</h4>
++      <ul className="mt-1 list-disc pl-5 text-base">{items.map((x, i) => <li key={`${i}-${x}`}>{x}</li>)}</ul>
++    </div>
++  );
++}
++
++export function PlanDocument({ plan, viewer }: { plan: MyPlan | StaffPlan; viewer: 'player' | 'staff' }) {
++  const { theme } = useTheme();
++  const c = theme.colors;
++  const mine = viewer === 'player';
++  const box = { background: c.bg.surface, border: `1px solid ${c.border.subtle}`, color: c.text.primary, breakInside: 'avoid' as const };
++
++  return (
++    <div className="flex flex-col gap-3">
++      <section className="rounded-xl p-4" style={box}>
++        <h3 className="text-lg font-bold">{plan.role_title || 'Rôle à définir'}</h3>
++        <List label="Avec ballon" items={plan.with_ball} />
++        <List label="Sans ballon" items={plan.without_ball} />
++        <List label={mine ? 'Mes points forts' : 'Points forts'} items={plan.strengths} />
++      </section>
++      {plan.objectives.map((o) => (
++        <section key={o.id} className="rounded-xl p-4" style={box}>
++          <p className="text-sm" style={{ color: c.text.secondary }}>
++            {[`Axe ${o.position}`, o.principle, OUTCOMES.find((x) => x.value === o.outcome)?.label].filter(Boolean).join(' · ')}
++          </p>
++          <h3 className="mt-1 text-lg font-bold">{o.title}</h3>
++          <p className="mt-1 text-base">{o.criterion}</p>
++          <List label={mine ? 'Moi' : 'Le joueur'} items={o.player_action ? [o.player_action] : []} />
++          <List label="Le staff" items={o.staff_commitment ? [o.staff_commitment] : []} />
++          {MOMENTS.map((m) => {
++            const player = findReview(o, m, 'player');
++            const staff = findReview(o, m, 'staff');
++            if (!player && !staff) return null;
++            return (
++              <div key={m} className="mt-3 text-base">
++                <h4 className="text-sm font-semibold">
++                  {MOMENT_LABELS[m]}
++                  {player?.level && staff?.level && player.level !== staff.level ? ', écart à discuter' : ''}
++                </h4>
++                {player && <p>{mine ? 'Mon avis' : 'Joueur'} : {player.hidden ? 'reçu' : levelLabel(player.level)}{player.comment ? `. ${player.comment}` : ''}</p>}
++                {staff && <p>Staff : {levelLabel(staff.level)}{staff.comment ? `. ${staff.comment}` : ''}</p>}
++              </div>
++            );
++          })}
++        </section>
++      ))}
++    </div>
++  );
++}
+--- /dev/null
++++ b/components/development/ReviewForm.tsx
+@@ -0,0 +1,65 @@
++'use client';
++
++/** Avis sur un axe. Même formulaire pour le joueur et pour le staff. */
++import { useState } from 'react';
++import { useTheme } from '@/app/webapp/contexts/ThemeContext';
++import { Btn, ErrorNote, TextField } from './fields';
++import {
++  REVIEW_LEVELS,
++  findReview,
++  type PlanObjective,
++  type ReviewLevel,
++  type ReviewMoment,
++} from '@/lib/services/developmentPlansService';
++
++export function ReviewForm({ objective, moment, author, submit, onSaved }: {
++  objective: PlanObjective;
++  moment: ReviewMoment;
++  author: 'player' | 'staff';
++  submit: (objectiveId: string, moment: ReviewMoment, level: ReviewLevel, comment: string) => Promise<void>;
++  onSaved: () => Promise<void>;
++}) {
++  const { theme } = useTheme();
++  const c = theme.colors;
++  const mine = findReview(objective, moment, author);
++  const [level, setLevel] = useState<ReviewLevel | null>(mine?.level ?? null);
++  const [comment, setComment] = useState(mine?.comment ?? '');
++  const [saving, setSaving] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++
++  const save = async () => {
++    if (level === null) return;
++    setSaving(true);
++    setError(null);
++    try {
++      await submit(objective.id, moment, level, comment);
++      await onSaved();
++    } catch (e) {
++      setError(e instanceof Error ? e.message : "L'avis n'a pas été enregistré. Réessaie.");
++    } finally {
++      setSaving(false);
++    }
++  };
++
++  return (
++    <fieldset className="flex flex-col gap-2 rounded-xl p-4" style={{ border: `1px solid ${c.border.subtle}`, background: c.bg.surface }}>
++      <legend className="px-1 text-base font-semibold">{objective.title}</legend>
++      <p className="text-base" style={{ color: c.text.secondary }}>{objective.criterion}</p>
++      <div className="flex flex-wrap gap-x-5 gap-y-1">
++        {REVIEW_LEVELS.map((l) => (
++          <label key={l.value} className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-base">
++            <input type="radio" name={`${objective.id}-${moment}`} checked={level === l.value} onChange={() => setLevel(l.value)} />
++            {l.label}
++          </label>
++        ))}
++      </div>
++      <TextField label="Commentaire" optional multiline maxLength={300} value={comment} onChange={setComment} />
++      {error && <ErrorNote>{error}</ErrorNote>}
++      <div>
++        <Btn tone="primary" onClick={save} disabled={level === null || saving}>
++          {saving ? 'Enregistrement…' : mine ? 'Modifier mon avis' : 'Enregistrer mon avis'}
++        </Btn>
++      </div>
++    </fieldset>
++  );
++}
+--- /dev/null
++++ b/components/development/PlanForm.tsx
+@@ -0,0 +1,158 @@
++'use client';
++
++/** Saisie du plan sur le web. Mêmes règles que mobile/components/development/PlanEditor.tsx. */
++import { useId, useState } from 'react';
++import { useTheme } from '@/app/webapp/contexts/ThemeContext';
++import { PRINCIPLE_GROUPS } from '@/lib/tactics/principles';
++import { PLAN_LIMITS, type ObjectiveDraft, type PlanDraft } from '@/lib/services/developmentPlansService';
++import { Btn, Panel, TextField } from './fields';
++
++const EMPTY_OBJECTIVE: ObjectiveDraft = {
++  title: '', principle: null, criterion: '', player_action: '', staff_commitment: '',
++};
++
++/** Lignes remplies, plus une vide tant que la limite n'est pas atteinte. */
++function LineList({ label, max, items, onChange }: {
++  label: string; max: number; items: string[]; onChange: (next: string[]) => void;
++}) {
++  const rows = items.length < max ? [...items, ''] : items;
++  return (
++    <div className="flex flex-col gap-3">
++      {rows.map((value, i) => (
++        <TextField
++          key={i}
++          label={`${label} ${i + 1}`}
++          optional={i > 0}
++          value={value}
++          maxLength={120}
++          onChange={(t) => {
++            const next = [...rows];
++            next[i] = t;
++            // Une ligne vidée disparaît à la sortie du champ, pas pendant la frappe.
++            onChange(next.length > items.length && !next[next.length - 1] ? next.slice(0, -1) : next);
++          }}
++          onBlur={() => { if (items.some((x) => !x.trim())) onChange(items.filter((x) => x.trim())); }}
++        />
++      ))}
++    </div>
++  );
++}
++
++function PrincipleSelect({ value, onChange }: { value: string | null; onChange: (v: string | null) => void }) {
++  const id = useId();
++  const { theme } = useTheme();
++  const c = theme.colors;
++  return (
++    <div>
++      <label htmlFor={id} className="text-sm font-semibold">
++        Principe<span className="font-normal" style={{ color: c.text.secondary }}> (facultatif)</span>
++      </label>
++      <select id={id} value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}
++        className="mt-1 block min-h-11 w-full rounded-lg px-3 text-base"
++        style={{ border: `1px solid ${c.border.strong}`, background: c.bg.surface, color: c.text.primary }}>
++        <option value="">Aucun principe</option>
++        {PRINCIPLE_GROUPS.map((g) => (
++          <optgroup key={g.label} label={g.label}>
++            {g.items.map((v) => <option key={v} value={v}>{v}</option>)}
++          </optgroup>
++        ))}
++      </select>
++    </div>
++  );
++}
++
++/** Joueur blessé ou arrivé en cours de cycle : ses dates, sans bouger celles du groupe. */
++function OwnDates({ startsOn, endsOn, onChange }: {
++  startsOn: string | null; endsOn: string | null; onChange: (startsOn: string | null, endsOn: string | null) => void;
++}) {
++  const [open, setOpen] = useState(startsOn !== null);
++  const [start, setStart] = useState(startsOn ?? '');
++  const [end, setEnd] = useState(endsOn ?? '');
++  // « 2000 » : pendant la frappe de l'année, le navigateur renvoie 0002, 0020, 0202.
++  const valid = (s: string, e: string) => s >= '2000' && s < e;
++
++  const apply = (s: string, e: string) => {
++    setStart(s);
++    setEnd(e);
++    if (valid(s, e)) onChange(s, e);
++  };
++
++  if (!open) return <div><Btn tone="quiet" onClick={() => setOpen(true)}>Décaler les dates de ce joueur</Btn></div>;
++  return (
++    <Panel title="Dates de ce joueur">
++      <p className="text-base">Son point et son bilan s&apos;ouvrent depuis ce plan, pas avec le groupe.</p>
++      <div className="grid gap-4 sm:grid-cols-2">
++        <TextField type="date" label="Début" value={start} onChange={(v) => apply(v, end)} />
++        <TextField type="date" label="Fin" value={end} onChange={(v) => apply(start, v)}
++          error={start && end >= '2000' && !valid(start, end) ? 'La fin doit être après le début. Dates non enregistrées pour le moment.' : undefined} />
++      </div>
++      <div>
++        <Btn tone="quiet" onClick={() => { setOpen(false); setStart(''); setEnd(''); onChange(null, null); }}>
++          Revenir aux dates du groupe
++        </Btn>
++      </div>
++    </Panel>
++  );
++}
++
++export function PlanForm({ value, onChange, lockedPositions }: {
++  value: PlanDraft;
++  onChange: (next: PlanDraft) => void;
++  /** Positions (1 ou 2) dont un avis existe. */
++  lockedPositions: number[];
++}) {
++  const set = (patch: Partial<PlanDraft>) => onChange({ ...value, ...patch });
++  const setObjective = (i: number, patch: Partial<ObjectiveDraft>) =>
++    set({ objectives: value.objectives.map((o, j) => (j === i ? { ...o, ...patch } : o)) });
++
++  return (
++    <div className="flex flex-col gap-4">
++      <Panel title="Rôle">
++        <TextField label="Rôle du joueur" hint="Un intitulé court. Exemple : « Ailier, créer le décalage »."
++          value={value.role_title} maxLength={60} onChange={(role_title) => set({ role_title })} />
++        <div className="grid gap-4 md:grid-cols-2">
++          <LineList label="Avec ballon" max={PLAN_LIMITS.withBall} items={value.with_ball} onChange={(with_ball) => set({ with_ball })} />
++          <LineList label="Sans ballon" max={PLAN_LIMITS.withoutBall} items={value.without_ball} onChange={(without_ball) => set({ without_ball })} />
++        </div>
++        <LineList label="Point fort" max={PLAN_LIMITS.strengths} items={value.strengths} onChange={(strengths) => set({ strengths })} />
++      </Panel>
++
++      {value.objectives.map((o, i) => {
++        const locked = lockedPositions.includes(i + 1);
++        // Retirer l'axe 1 ferait glisser l'axe 2 à sa place, donc sous ses avis.
++        const removable = !lockedPositions.some((pos) => pos >= i + 1);
++        return (
++          <Panel key={i} title={`Axe ${i + 1}`}>
++            {locked && <p className="text-base">Un avis existe déjà : le titre et le critère ne changent plus.</p>}
++            <TextField label="Titre" value={o.title} maxLength={80} readOnly={locked} onChange={(title) => setObjective(i, { title })} />
++            <PrincipleSelect value={o.principle} onChange={(principle) => setObjective(i, { principle })} />
++            <TextField label="Critère observable" multiline maxLength={200} readOnly={locked} value={o.criterion}
++              hint="Ce qu'on verra sur le terrain. Exemple : « Je joue en 2 touches quand je suis pressé. » À éviter : « être plus rigoureux »."
++              onChange={(criterion) => setObjective(i, { criterion })} />
++            <div className="grid gap-4 md:grid-cols-2">
++              <TextField label="Ce que fait le joueur" optional multiline maxLength={200} value={o.player_action}
++                onChange={(player_action) => setObjective(i, { player_action })} />
++              <TextField label="Ce que fait le staff" optional multiline maxLength={200} value={o.staff_commitment}
++                onChange={(staff_commitment) => setObjective(i, { staff_commitment })} />
++            </div>
++            {removable && (
++              <div><Btn tone="quiet" onClick={() => set({ objectives: value.objectives.filter((_, j) => j !== i) })}>Retirer cet axe</Btn></div>
++            )}
++          </Panel>
++        );
++      })}
++
++      {value.objectives.length < PLAN_LIMITS.objectives ? (
++        <div>
++          <Btn onClick={() => set({ objectives: [...value.objectives, EMPTY_OBJECTIVE] })}>
++            {value.objectives.length === 0 ? 'Ajouter un axe' : 'Ajouter un second axe'}
++          </Btn>
++        </div>
++      ) : (
++        <p className="text-base">Deux axes au maximum : au-delà, rien ne progresse.</p>
++      )}
++
++      <OwnDates startsOn={value.starts_on} endsOn={value.ends_on} onChange={(starts_on, ends_on) => set({ starts_on, ends_on })} />
++    </div>
++  );
++}
+--- /dev/null
++++ b/components/development/CycleForm.tsx
+@@ -0,0 +1,77 @@
++'use client';
++
++import { useState } from 'react';
++import { Btn, ErrorNote, Panel, TextField } from './fields';
++import { defaultCycleDates } from '@/lib/developmentCycle';
++import { saveCycle, type DevelopmentCycle } from '@/lib/services/developmentPlansService';
++
++export function CycleForm({ cycle, teams, activeTeamId, season, startsOn, onCancel, onSaved }: {
++  /** Absent : création. */
++  cycle: DevelopmentCycle | null;
++  /** Équipes modifiables par l'utilisateur. */
++  teams: { id: string; name: string }[];
++  activeTeamId: string;
++  season: string;
++  /** Début proposé à la création. */
++  startsOn: string;
++  onCancel: () => void;
++  onSaved: () => void;
++}) {
++  const [name, setName] = useState(cycle?.name ?? 'Cycle');
++  const [dates, setDates] = useState(() => cycle
++    ? { starts_on: cycle.starts_on, midpoint_on: cycle.midpoint_on, ends_on: cycle.ends_on }
++    : { starts_on: startsOn, ...defaultCycleDates(startsOn) });
++  const [teamIds, setTeamIds] = useState<string[]>(cycle?.team_ids ?? [activeTeamId]);
++  const [saving, setSaving] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++
++  const changeStart = (starts_on: string) =>
++    // En modification, les autres dates sont un choix déjà fait.
++    setDates((d) => (cycle || starts_on < '2000' ? { ...d, starts_on } : { starts_on, ...defaultCycleDates(starts_on) }));
++
++  const save = async () => {
++    setSaving(true);
++    setError(null);
++    try {
++      await saveCycle({ id: cycle?.id ?? null, name, season: cycle?.season ?? season, ...dates, team_ids: teamIds });
++      onSaved();
++    } catch (e) {
++      setError(e instanceof Error ? e.message : 'Cycle non enregistré');
++    } finally {
++      setSaving(false);
++    }
++  };
++
++  const ready = !!name.trim() && !!dates.starts_on && !!dates.midpoint_on && !!dates.ends_on && teamIds.length > 0;
++
++  return (
++    <Panel title={cycle ? 'Modifier le cycle' : 'Nouveau cycle'}>
++      <TextField label="Nom" value={name} maxLength={60} onChange={setName} />
++      <fieldset>
++        <legend className="text-sm font-semibold">Équipes</legend>
++        <p className="text-sm">Un joueur présent dans deux équipes garde un seul plan.</p>
++        <div className="flex flex-wrap gap-x-6">
++          {teams.map((t) => (
++            <label key={t.id} className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-base">
++              <input type="checkbox" checked={teamIds.includes(t.id)}
++                onChange={(e) => setTeamIds((prev) => (e.target.checked ? [...prev, t.id] : prev.filter((x) => x !== t.id)))} />
++              {t.name}
++            </label>
++          ))}
++        </div>
++      </fieldset>
++      <div className="grid gap-4 sm:grid-cols-3">
++        <TextField type="date" label="Début" value={dates.starts_on} onChange={changeStart} />
++        <TextField type="date" label="Point à mi-parcours" value={dates.midpoint_on} onChange={(midpoint_on) => setDates((d) => ({ ...d, midpoint_on }))} />
++        <TextField type="date" label="Fin" value={dates.ends_on} onChange={(ends_on) => setDates((d) => ({ ...d, ends_on }))} />
++      </div>
++      {error && <ErrorNote>{error}</ErrorNote>}
++      <div className="flex flex-wrap gap-3">
++        <Btn tone="primary" onClick={save} disabled={!ready || saving}>
++          {saving ? 'Enregistrement…' : cycle ? 'Enregistrer' : 'Créer le cycle'}
++        </Btn>
++        <Btn onClick={onCancel} disabled={saving}>Annuler</Btn>
++      </div>
++    </Panel>
++  );
++}
+--- /dev/null
++++ b/app/webapp/player/profile/MyPlanPanel.tsx
+@@ -0,0 +1,76 @@
++'use client';
++
++import { useCallback, useEffect, useState } from 'react';
++import { useTheme } from '../../contexts/ThemeContext';
++import { ReviewForm } from '@/components/development/ReviewForm';
++import { PlanDocument } from '@/components/development/PlanDocument';
++import {
++  MOMENT_LABELS,
++  acknowledgeMyPlan,
++  findReview,
++  getMyPlan,
++  openMoment,
++  submitMyReview,
++  type MyPlan,
++} from '@/lib/services/developmentPlansService';
++
++export function MyPlanPanel() {
++  const { theme } = useTheme();
++  const c = theme.colors;
++  const [plan, setPlan] = useState<MyPlan | null>(null);
++  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
++  const [ackError, setAckError] = useState(false);
++
++  const load = useCallback(async () => {
++    try {
++      setPlan(await getMyPlan());
++      setState('ready');
++    } catch {
++      setState('error');
++    }
++  }, []);
++  useEffect(() => { void load(); }, [load]);
++
++  const acknowledge = async () => {
++    if (!plan) return;
++    setAckError(false);
++    try { await acknowledgeMyPlan(plan.id); await load(); } catch { setAckError(true); }
++  };
++
++  const moment = plan ? openMoment(plan) : null;
++  const toReview = plan && moment ? plan.objectives.filter((o) => !findReview(o, moment, 'player')?.locked) : [];
++  const button = { background: c.accent.fill, color: c.text.onFill };
++
++  return (
++    <section className="mb-6" style={{ color: c.text.primary }} aria-busy={state === 'loading'}>
++      <h2 className="mb-3 text-xl font-bold">Mon plan</h2>
++      {state === 'loading' && <p style={{ color: c.text.secondary }}>Chargement…</p>}
++      {state === 'error' && (
++        <p role="alert">
++          Ton plan ne se charge pas.{' '}
++          <button type="button" className="min-h-11 underline" onClick={() => { setState('loading'); void load(); }}>Réessayer</button>
++        </p>
++      )}
++      {state === 'ready' && !plan && (
++        <p style={{ color: c.text.secondary }}>Ton rôle et tes axes de travail apparaîtront ici après ton entretien avec le staff.</p>
++      )}
++      {state === 'ready' && plan && (
++        <div className="flex flex-col gap-3">
++          {plan.status === 'shared' && !plan.acknowledged_at && (
++            <button type="button" onClick={acknowledge} className="min-h-11 rounded-lg px-4 text-base font-semibold" style={button}>
++              J&apos;ai lu mon plan
++            </button>
++          )}
++          {ackError && <p role="alert" style={{ color: c.negative.default }}>La confirmation n&apos;est pas partie. Réessaie.</p>}
++          {plan.acknowledged_at && moment && toReview.length > 0 && (
++            <>
++              <h3 className="text-lg font-bold">{MOMENT_LABELS[moment]}</h3>
++              {toReview.map((o) => <ReviewForm key={`${o.id}-${moment}`} objective={o} moment={moment} author="player" submit={submitMyReview} onSaved={load} />)}
++            </>
++          )}
++          <PlanDocument plan={plan} viewer="player" />
++        </div>
++      )}
++    </section>
++  );
++}
+--- a/app/webapp/player/profile/page.tsx
++++ b/app/webapp/player/profile/page.tsx
+@@ -21,12 +21,12 @@
+ import { matchesService } from '@/lib/services/matchesService';
+ import { matchRatingsService } from '@/lib/services/matchRatingsService';
+ import { trainingsService } from '@/lib/services/trainingsService';
+-import { playerEventsService } from '@/lib/services/playerEventsService';
+ import { getPlayerPainReports, deleteMyPainReport, updateMyPainReport } from '@/lib/services/painReportsService';
+ import { getMyFeedbackHistory, type PlayerTrainingFeedbackRow } from '@/lib/services/trainingFeedbackService';
+ import { INTENSITY_COLORS, INTENSITY_LABELS, zoneLabel, toPayload } from '@/lib/painMap';
+ import BodyMap, { type PainSelection } from '@/components/BodyMap';
+-import type { PlayerEvent, PlayerEventType, PainReportGroup, PlayerStatus } from '@/types';
++import type { PainReportGroup, PlayerStatus } from '@/types';
++import { MyPlanPanel } from './MyPlanPanel';
+ import { PlayerTestsPanel } from './PlayerTestsPanel';
+ 
+ const RadarChartWrapper = dynamic(() => import('../../components/RadarChartWrapper'), { ssr: false });
+@@ -68,15 +68,6 @@
+ 
+ const RADAR_LABELS = ['Buts', 'Tirs cadrés', 'Passes D.', 'Récup.', 'Pertes', '+/-', 'Temps'];
+ 
+-// Miroir de mobile/components/PlayerDetailView.tsx (EVENT_TYPES) : même icône,
+-// même ordre, pour que le vocabulaire des événements reste identique.
+-const EVENT_TYPES: { key: PlayerEventType; label: string; icon: typeof Mic }[] = [
+-  { key: 'interview',   label: 'Entretien',   icon: Mic },
+-  { key: 'injury',      label: 'Blessure',    icon: Stethoscope },
+-  { key: 'suspension',  label: 'Suspension',  icon: Ban },
+-  { key: 'feedback',    label: 'Commentaire', icon: MessageSquare },
+-];
+-const eventMeta = (t: PlayerEventType) => EVENT_TYPES.find(e => e.key === t) ?? EVENT_TYPES[0];
+ 
+ function calcAge(birthDate: string): number {
+   const today = new Date();
+@@ -127,8 +118,6 @@
+ 
+   const [allSessions, setAllSessions] = useState<CalendarSession[]>([]);
+   const [ratingSeries, setRatingSeries] = useState<{ date: string; rating: number }[]>([]);
+-  const [events,       setEvents]       = useState<PlayerEvent[]>([]);
+-  const [eventsLoading, setEventsLoading] = useState(true);
+   const [painReports,  setPainReports]  = useState<PainReportGroup[]>([]);
+   const [painLoading,  setPainLoading]  = useState(true);
+ 
+@@ -158,17 +147,9 @@
+       setFeedback(rows.slice().reverse().slice(0, 10)); // last 10, most recent first
+     } catch { setFeedback([]); }
+     finally { setFeedbackLoading(false); }
+-  }, [player?.id]);
+-
+-  // Events (lecture seule côté joueur) et douleurs déclarées
+-  const loadEvents = useCallback(async () => {
+-    if (!player?.id) { setEventsLoading(false); return; }
+-    setEventsLoading(true);
+-    try { setEvents(await playerEventsService.getByPlayerId(player.id)); }
+-    catch { setEvents([]); }
+-    finally { setEventsLoading(false); }
+   }, [player?.id]);
+ 
++  // Douleurs déclarées par le joueur
+   const loadPain = useCallback(async () => {
+     if (!player?.id) { setPainLoading(false); return; }
+     setPainLoading(true);
+@@ -179,7 +160,6 @@
+ 
+   useEffect(() => { loadBase(); }, [loadBase]);
+   useEffect(() => { loadFeedback(); }, [loadFeedback]);
+-  useEffect(() => { loadEvents(); }, [loadEvents]);
+   useEffect(() => { loadPain(); }, [loadPain]);
+ 
+   // Reload stats+radar when teamId or filter changes
+@@ -336,6 +316,8 @@
+           </div>
+         </div>
+ 
++        <MyPlanPanel />
++
+         {/* ── Match filter ───────────────────────────────────────── */}
+         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
+           {MATCH_FILTERS.map(f => (
+@@ -502,21 +484,6 @@
+           )}
+         </Section>
+ 
+-        {/* ── Événements ─────────────────────────────────────────── */}
+-        <Section title="Événements" icon={<Clock3 size={14} color={T.navy} />}>
+-          {eventsLoading ? (
+-            <div style={{ display: 'flex', justifyContent: 'center', padding: '24px 0' }}>
+-              <Loader2 size={20} color={T.textFaint} style={{ animation: 'spin 1s linear infinite' }} />
+-            </div>
+-          ) : events.length === 0 ? (
+-            <p style={{ fontSize: 13, color: T.textFaint, textAlign: 'center', padding: '16px 0', margin: 0 }}>Aucun événement pour l&apos;instant.</p>
+-          ) : (
+-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+-              {events.map(ev => <EventRow key={ev.id} event={ev} />)}
+-            </div>
+-          )}
+-        </Section>
+-
+         {/* ── Douleurs ───────────────────────────────────────────── */}
+         <Section title="Suivi des douleurs" icon={<HeartPulse size={14} color={T.navy} />}>
+           {painLoading ? (
+@@ -545,36 +512,6 @@
+       )}
+ 
+       <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
+-    </div>
+-  );
+-}
+-
+-// ─── EventRow ───────────────────────────────────────────────────────────────
+-
+-function EventRow({ event }: { event: PlayerEvent }) {
+-  const { theme } = useTheme();
+-  const T = paletteFrom(theme.colors);
+-  const meta = eventMeta(event.event_type);
+-  const Icon = meta.icon;
+-  const detail =
+-    event.event_type === 'injury' ? [event.injury_type, event.unavailability_days ? `${event.unavailability_days} j d'indispo` : null].filter(Boolean).join(' · ')
+-    : event.event_type === 'suspension' ? (event.matches_suspended ? `${event.matches_suspended} match${event.matches_suspended > 1 ? 's' : ''} suspendu${event.matches_suspended > 1 ? 's' : ''}` : null)
+-    : event.report;
+-
+-  return (
+-    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '10px 12px', background: T.cardBg2, borderRadius: 10, border: `1px solid ${T.border}` }}>
+-      <div style={{ width: 30, height: 30, borderRadius: 8, background: T.blueBg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+-        <Icon size={14} color={T.blue} />
+-      </div>
+-      <div style={{ flex: 1, minWidth: 0 }}>
+-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+-          <span style={{ fontSize: 13, fontWeight: 700, color: T.text }}>{meta.label}</span>
+-          <span style={{ fontSize: 11, color: T.textFaint, marginLeft: 'auto' }}>
+-            {format(parseISO(event.event_date), 'd MMM yyyy', { locale: fr })}
+-          </span>
+-        </div>
+-        {detail && <p style={{ fontSize: 12, color: T.textMuted, margin: '3px 0 0' }}>{detail}</p>}
+-      </div>
+     </div>
+   );
+ }
+--- a/app/webapp/manager/squad/page.tsx
++++ b/app/webapp/manager/squad/page.tsx
+@@ -19,6 +19,7 @@
+   List,
+   Lock,
+   Upload,
++  Target,
+ } from 'lucide-react';
+ import { STRONG_FOOT_OPTIONS } from '@/lib/playerVocabulary';
+ import { useActiveTeam } from '../../hooks/useActiveTeam';
+@@ -754,6 +755,14 @@
+         {canEditActiveTeam ? (
+           <>
+             <button
++              onClick={() => router.push('/webapp/manager/squad/cycle')}
++              disabled={!activeTeam}
++              className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold disabled:opacity-50"
++              style={{ backgroundColor: t.cardBg, color: t.text, border: `1px solid ${t.border}` }}
++            >
++              <Target size={15} /> Cycle en cours
++            </button>
++            <button
+               onClick={() => setIsImportOpen(true)}
+               disabled={!activeTeam}
+               className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold disabled:opacity-50"
+--- /dev/null
++++ b/app/webapp/manager/squad/cycle/page.tsx
+@@ -0,0 +1,199 @@
++'use client';
++
++/** Vue du cycle : ce qu'il reste à faire, joueur par joueur. Miroir de mobile/app/(tabs)/squad/cycle.tsx. */
++import { useCallback, useEffect, useMemo, useState } from 'react';
++import Link from 'next/link';
++import { addDays, format, parseISO } from 'date-fns';
++import { useActiveTeam } from '../../../hooks/useActiveTeam';
++import { useActiveSeasonContext } from '../../../contexts/ActiveSeasonContext';
++import { useTheme } from '../../../contexts/ThemeContext';
++import { CycleForm } from '@/components/development/CycleForm';
++import { Btn, ErrorNote, Panel } from '@/components/development/fields';
++import {
++  MOMENT_LABELS,
++  closeCycle,
++  currentCycle,
++  getCycleOverview,
++  getTeamCycles,
++  openReview,
++  type CycleRow,
++  type DevelopmentCycle,
++} from '@/lib/services/developmentPlansService';
++import {
++  cyclePeriod,
++  isoToFr,
++  matchesFilter,
++  nextGroupMoment,
++  rowMoment,
++  rowStatus,
++  urgency,
++  type CycleFilter,
++} from '@/lib/developmentCycle';
++
++const FILTERS: { value: CycleFilter; label: string }[] = [
++  { value: 'all', label: 'Tous' },
++  { value: 'none', label: 'Sans plan' },
++  { value: 'unread', label: 'Non lu' },
++  { value: 'todo', label: 'Point à faire' },
++];
++
++export default function CyclePage() {
++  const { theme } = useTheme();
++  const c = theme.colors;
++  const { activeTeam, teams, canEditTeam, canEditActiveTeam, loading: teamsLoading } = useActiveTeam();
++  const { activeSeason } = useActiveSeasonContext();
++  const teamId = activeTeam?.id;
++  const today = format(new Date(), 'yyyy-MM-dd');
++
++  // Deux cycles ouverts se suivent quand le premier attend encore des bilans.
++  const [openCycles, setOpenCycles] = useState<DevelopmentCycle[]>([]);
++  const [cycle, setCycle] = useState<DevelopmentCycle | null>(null);
++  const [chosenId, setChosenId] = useState<string | null>(null);
++  const [rows, setRows] = useState<CycleRow[]>([]);
++  const [filter, setFilter] = useState<CycleFilter>('all');
++  const [loading, setLoading] = useState(true);
++  const [error, setError] = useState<string | null>(null);
++  const [actionError, setActionError] = useState<string | null>(null);
++  const [form, setForm] = useState<'create' | 'edit' | null>(null);
++  const [busy, setBusy] = useState(false);
++
++  const load = useCallback(async () => {
++    if (!teamId || !canEditActiveTeam) return;
++    try {
++      const open = (await getTeamCycles(teamId)).filter((x) => !x.closed_at);
++      const current = open.find((x) => x.id === chosenId) ?? currentCycle(open, today);
++      setRows(current ? await getCycleOverview(current.id) : []);
++      setOpenCycles(open);
++      setCycle(current);
++      setError(null);
++    } catch (e) {
++      setError(e instanceof Error ? e.message : 'Le cycle ne se charge pas.');
++    } finally {
++      setLoading(false);
++    }
++  }, [teamId, canEditActiveTeam, today, chosenId]);
++  useEffect(() => { void load(); }, [load]);
++
++  const visible = useMemo(
++    () => rows.filter((r) => matchesFilter(r, filter)).sort((a, b) => urgency(a) - urgency(b) || a.last_name.localeCompare(b.last_name, 'fr')),
++    [rows, filter],
++  );
++  const next = nextGroupMoment(rows);
++  const toOpen = next
++    ? rows.filter((r) => r.status === 'shared' && !r.starts_on && !(next === 'midpoint' ? r.midpoint_opened_at : r.final_opened_at)).length
++    : 0;
++
++  const act = async (action: () => Promise<unknown>) => {
++    setBusy(true);
++    setActionError(null);
++    try {
++      await action();
++      await load();
++    } catch (e) {
++      setActionError(e instanceof Error ? e.message : 'Une erreur est survenue.');
++    } finally {
++      setBusy(false);
++    }
++  };
++
++  const open = () => {
++    if (!cycle || !next) return;
++    const text = `Ouvrir le ${MOMENT_LABELS[next].toLowerCase()} ? ${toOpen} joueur${toOpen > 1 ? 's' : ''} à prévenir. Les joueurs aux dates décalées ne sont pas concernés.`;
++    if (window.confirm(text)) void act(() => openReview(cycle.id, next));
++  };
++
++  const editable = teams.filter((t) => canEditTeam(t.id));
++
++  let body;
++  if (!teamsLoading && !canEditActiveTeam) {
++    body = <p>Réservé au staff de cette équipe.</p>;
++  } else if (loading || teamsLoading || !teamId) {
++    body = <p>Chargement…</p>;
++  } else if (error) {
++    body = <div className="flex flex-col items-start gap-3"><ErrorNote>{error}</ErrorNote><Btn onClick={() => void load()}>Réessayer</Btn></div>;
++  } else if (form) {
++    body = (
++      <CycleForm
++        cycle={form === 'edit' ? cycle : null}
++        teams={editable}
++        activeTeamId={teamId}
++        season={activeSeason}
++        startsOn={form === 'create' && cycle && cycle.ends_on >= today ? format(addDays(parseISO(cycle.ends_on), 1), 'yyyy-MM-dd') : today}
++        onCancel={() => setForm(null)}
++        onSaved={() => { setForm(null); void load(); }}
++      />
++    );
++  } else if (!cycle) {
++    body = (
++      <Panel title="Aucun cycle en cours">
++        <p>Un cycle fixe la période sur laquelle chaque joueur travaille ses axes. Six semaines par défaut.</p>
++        <div><Btn tone="primary" onClick={() => setForm('create')}>Créer un cycle</Btn></div>
++      </Panel>
++    );
++  } else {
++    body = (
++      <div className="flex flex-col gap-4">
++        <div>
++          <h1 className="text-2xl font-bold">{cycle.name}</h1>
++          <p style={{ color: c.text.secondary }}>{cyclePeriod(cycle)}, point le {isoToFr(cycle.midpoint_on)}</p>
++        </div>
++        {openCycles.length > 1 && (
++          <div className="flex flex-wrap gap-2" role="group" aria-label="Choisir le cycle">
++            {openCycles.map((x) => (
++              <Btn key={x.id} tone={x.id === cycle.id ? 'primary' : 'secondary'} aria-pressed={x.id === cycle.id} onClick={() => setChosenId(x.id)}>
++                {x.name}, {isoToFr(x.starts_on)}
++              </Btn>
++            ))}
++          </div>
++        )}
++        <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrer les joueurs">
++          {FILTERS.map((f) => (
++            <Btn key={f.value} tone={filter === f.value ? 'primary' : 'secondary'} aria-pressed={filter === f.value} onClick={() => setFilter(f.value)}>
++              {f.label} {rows.filter((r) => matchesFilter(r, f.value)).length}
++            </Btn>
++          ))}
++        </div>
++        {next && <div><Btn onClick={open} disabled={busy}>Ouvrir le {MOMENT_LABELS[next].toLowerCase()}</Btn></div>}
++        {actionError && <ErrorNote>{actionError}</ErrorNote>}
++
++        {visible.length === 0 ? <p>Rien à faire ici.</p> : (
++          <ul className="overflow-hidden rounded-xl" style={{ background: c.bg.surface, border: `1px solid ${c.border.subtle}` }}>
++            {visible.map((r, i) => {
++              const m = rowMoment(r);
++              const gap = m ? r[m].max_gap : null;
++              const axes = r.objectives.filter(Boolean).join(' · ');
++              return (
++                <li key={r.player_id} style={{ borderTop: i ? `1px solid ${c.border.subtle}` : undefined }}>
++                  <Link href={`/webapp/manager/squad/${r.player_id}/plan?cycle=${cycle.id}`} className="block px-4 py-3 hover:underline">
++                    <span className="block text-base font-semibold">{r.first_name} {r.last_name}</span>
++                    <span className="block text-sm" style={{ color: c.text.secondary }}>
++                      {[rowStatus(r), gap !== null && gap > 0 ? 'Écart à discuter' : ''].filter(Boolean).join(' · ')}
++                    </span>
++                    {axes && <span className="block text-sm" style={{ color: c.text.secondary }}>{axes}</span>}
++                  </Link>
++                </li>
++              );
++            })}
++          </ul>
++        )}
++
++        <div className="flex flex-wrap gap-3">
++          <Btn tone="quiet" onClick={() => setForm('edit')} disabled={busy}>Modifier les dates ou les équipes</Btn>
++          {!openCycles.some((x) => x.starts_on > cycle.ends_on) && (
++            <Btn tone="quiet" onClick={() => setForm('create')} disabled={busy}>Préparer le cycle suivant</Btn>
++          )}
++          {rows.length > 0 && !rows.some((r) => r.status === 'shared') && cycle.ends_on <= today && (
++            <Btn onClick={() => void act(() => closeCycle(cycle.id))} disabled={busy}>Terminer le cycle</Btn>
++          )}
++        </div>
++      </div>
++    );
++  }
++
++  return (
++    <div className="mx-auto max-w-3xl" style={{ color: c.text.primary }}>
++      <Link href="/webapp/manager/squad" className="mb-4 inline-flex min-h-11 items-center underline">Retour à l&apos;effectif</Link>
++      {body}
++    </div>
++  );
++}
+--- a/app/webapp/manager/squad/[playerId]/page.tsx
++++ b/app/webapp/manager/squad/[playerId]/page.tsx
+@@ -579,6 +579,13 @@
+         <ArrowLeft className="h-4 w-4" />
+         Retour à l&apos;effectif
+       </Link>
++      <Link
++        href={`/webapp/manager/squad/${player.id}/plan`}
++        className="ml-6 inline-flex items-center gap-2 mb-6 text-sm font-medium"
++        style={{ color: T.accent }}
++      >
++        Plan individuel
++      </Link>
+ 
+       {/* ── Player card (FM style header) ─────────────────────────────── */}
+       <div className="rounded-xl overflow-hidden mb-6" style={{ background: '#1B2F52', boxShadow: '0 2px 12px rgba(0,0,0,0.15)' }}>
+--- /dev/null
++++ b/app/webapp/manager/squad/[playerId]/plan/page.tsx
+@@ -0,0 +1,353 @@
++'use client';
++
++/** Plan d'un joueur, côté staff : saisir, partager, faire le point, clore, imprimer. */
++import { useCallback, useEffect, useState } from 'react';
++import { useParams, useSearchParams } from 'next/navigation';
++import Link from 'next/link';
++import { format } from 'date-fns';
++import { useActiveTeam } from '../../../../hooks/useActiveTeam';
++import { usePlanSaver, type SaveState } from '../../../../hooks/usePlanSaver';
++import { useUnsavedGuard } from '../../../../hooks/useUnsavedGuard';
++import { useTheme } from '../../../../contexts/ThemeContext';
++import { PlanDocument } from '@/components/development/PlanDocument';
++import { PlanForm } from '@/components/development/PlanForm';
++import { ReviewForm } from '@/components/development/ReviewForm';
++import { Btn, ErrorNote, Panel, TextField } from '@/components/development/fields';
++import { cyclePeriod } from '@/lib/developmentCycle';
++import { playersService } from '@/lib/services/playersService';
++import {
++  MOMENT_LABELS,
++  OUTCOMES,
++  closePlan,
++  currentCycle,
++  findReview,
++  getPlayerPlan,
++  getTeamCycles,
++  missingForShare,
++  openMoment,
++  openReview,
++  publishReview,
++  saveStaffNote,
++  sharePlan,
++  startPlan,
++  submitStaffReview,
++  toDraft,
++  type DevelopmentCycle,
++  type ObjectiveOutcome,
++  type PlanDraft,
++  type ReviewMoment,
++  type StaffPlan,
++} from '@/lib/services/developmentPlansService';
++
++const SAVE_LABEL: Record<SaveState, string> = {
++  saved: 'Enregistré',
++  dirty: 'Non enregistré',
++  saving: 'Enregistrement…',
++  error: 'Non enregistré',
++  conflict: 'Modifié ailleurs',
++};
++const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Une erreur est survenue.');
++
++export default function PlayerPlanPage() {
++  const { playerId } = useParams<{ playerId: string }>();
++  const cycleId = useSearchParams().get('cycle');
++  const { activeTeam, canEditActiveTeam, loading: teamsLoading } = useActiveTeam();
++  const teamId = activeTeam?.id;
++  const { theme } = useTheme();
++  const c = theme.colors;
++  const [name, setName] = useState('');
++  const [cycle, setCycle] = useState<DevelopmentCycle | null>(null);
++  const [plan, setPlan] = useState<StaffPlan | null>(null);
++  const [loading, setLoading] = useState(true);
++  const [error, setError] = useState<string | null>(null);
++  const [starting, setStarting] = useState(false);
++
++  const load = useCallback(async () => {
++    if (!teamId || !canEditActiveTeam) return;
++    try {
++      const [player, cycles] = await Promise.all([playersService.getPlayerById(playerId), getTeamCycles(teamId)]);
++      const current = cycles.find((x) => x.id === cycleId) ?? currentCycle(cycles, format(new Date(), 'yyyy-MM-dd'));
++      setPlan(current ? await getPlayerPlan(playerId, current.id) : null);
++      setCycle(current);
++      setName(player ? `${player.first_name} ${player.last_name}` : '');
++      setError(null);
++    } catch (e) {
++      setError(messageOf(e));
++    } finally {
++      setLoading(false);
++    }
++  }, [playerId, teamId, cycleId, canEditActiveTeam]);
++  useEffect(() => { void load(); }, [load]);
++
++  const start = async (copyPrevious: boolean) => {
++    if (!cycle) return;
++    setStarting(true);
++    try {
++      await startPlan(cycle.id, playerId, copyPrevious);
++      await load();
++    } catch (e) {
++      setError(messageOf(e));
++    } finally {
++      setStarting(false);
++    }
++  };
++
++  let body;
++  if (!teamsLoading && !canEditActiveTeam) {
++    body = <p>Réservé au staff de cette équipe.</p>;
++  } else if (loading) {
++    body = <p>Chargement…</p>;
++  } else if (error) {
++    body = <div className="flex flex-col items-start gap-3"><ErrorNote>{error}</ErrorNote><Btn onClick={() => void load()}>Réessayer</Btn></div>;
++  } else if (!cycle) {
++    body = <p>Aucun cycle en cours. <Link href="/webapp/manager/squad/cycle" className="underline">Créer un cycle</Link></p>;
++  } else {
++    body = (
++      <>
++        <h1 className="text-2xl font-bold">{name}</h1>
++        <p className="mb-4" style={{ color: c.text.secondary }}>
++          {cycle.name}, {cyclePeriod(plan?.starts_on && plan.ends_on ? { ...cycle, starts_on: plan.starts_on, ends_on: plan.ends_on } : cycle)}
++        </p>
++        {plan ? (
++          // La clé remonte l'éditeur quand le serveur a une version plus récente que lui.
++          <LoadedPlan key={`${plan.id}-${plan.version}-${plan.status}`} plan={plan} reload={load} />
++        ) : (
++          <Panel title="Aucun plan sur ce cycle">
++            <p>« Reprendre le précédent » garde le rôle, les points forts et les axes à poursuivre.</p>
++            <div className="flex flex-wrap gap-3">
++              <Btn tone="primary" disabled={starting} onClick={() => void start(true)}>Reprendre le précédent</Btn>
++              <Btn disabled={starting} onClick={() => void start(false)}>Partir de zéro</Btn>
++            </div>
++          </Panel>
++        )}
++      </>
++    );
++  }
++
++  return (
++    <div className="mx-auto max-w-3xl pb-12" style={{ color: c.text.primary }}>
++      <div className="mb-4 flex gap-6 print:hidden">
++        <Link href="/webapp/manager/squad/cycle" className="inline-flex min-h-11 items-center underline">Cycle en cours</Link>
++        <Link href={`/webapp/manager/squad/${playerId}`} className="inline-flex min-h-11 items-center underline">Fiche du joueur</Link>
++      </div>
++      {body}
++      <style jsx global>{`
++        @media print {
++          aside, header { display: none !important; }
++          body, main { background: #fff !important; margin: 0 !important; padding: 0 !important; }
++        }
++      `}</style>
++    </div>
++  );
++}
++
++/** Le plan tel qu'il est saisi, pour l'aperçu d'un brouillon. */
++function preview(plan: StaffPlan, d: PlanDraft): StaffPlan {
++  return {
++    ...plan,
++    ...d,
++    objectives: d.objectives.map((o, i) => ({
++      ...o, id: plan.objectives[i]?.id ?? `axe-${i}`, position: i + 1, outcome: null, reviews: plan.objectives[i]?.reviews ?? [],
++    })),
++  };
++}
++
++function LoadedPlan({ plan, reload }: { plan: StaffPlan; reload: () => Promise<void> }) {
++  const { theme } = useTheme();
++  const c = theme.colors;
++  const isDraft = plan.status === 'draft';
++  const [draft, setDraft] = useState<PlanDraft>(() => toDraft(plan));
++  const [editing, setEditing] = useState(isDraft);
++  const [busy, setBusy] = useState(false);
++  const [actionError, setActionError] = useState<string | null>(null);
++  const { state, message, change, flush, discard } = usePlanSaver(plan.id, plan.version, isDraft);
++
++  // Un brouillon en attente part tout seul à la sortie de la page, sauf s'il a déjà échoué.
++  useUnsavedGuard(state === 'error' || state === 'conflict' || (!isDraft && state === 'dirty'));
++
++  const run = async (action: () => Promise<unknown>) => {
++    setBusy(true);
++    setActionError(null);
++    try {
++      await action();
++    } catch (e) {
++      setActionError(messageOf(e));
++      return; // pas de rechargement : il effacerait une saisie non enregistrée
++    } finally {
++      setBusy(false);
++    }
++    await reload();
++  };
++
++  const share = () => {
++    const missing = missingForShare(draft);
++    if (missing) { setActionError(missing); return; }
++    if (!window.confirm('Partager ce plan ? Le joueur le verra dans Ma fiche. Ta note staff reste invisible.')) return;
++    void run(async () => {
++      // Sans ce garde-fou, on partagerait un plan dont la dernière phrase n'est pas partie.
++      if (!(await flush())) throw new Error('Tes dernières modifications ne sont pas enregistrées.');
++      await sharePlan(plan.id);
++    });
++  };
++
++  const update = async () => {
++    const missing = missingForShare(draft);
++    if (missing) { setActionError(missing); return; }
++    setActionError(null);
++    if (await flush()) { setEditing(false); await reload(); }
++  };
++
++  const status = isDraft ? 'Brouillon' : plan.status === 'closed' ? 'Terminé' : plan.acknowledged_at ? 'Partagé, lu' : 'Partagé, non lu';
++  const lockedPositions = plan.objectives.filter((o) => o.reviews.length > 0).map((o) => o.position);
++
++  return (
++    <div className="flex flex-col gap-4">
++      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 print:hidden">
++        <span className="font-semibold">{status}</span>
++        <span role="status" style={{ color: c.text.secondary }}>{editing ? SAVE_LABEL[state] : ''}</span>
++        {!editing && <Btn onClick={() => window.print()}>Imprimer ou enregistrer en PDF</Btn>}
++        {isDraft && <Btn onClick={() => setEditing((e) => !e)}>{editing ? 'Aperçu' : 'Revenir à la saisie'}</Btn>}
++      </div>
++
++      {message && (
++        <Panel>
++          <ErrorNote>{message}</ErrorNote>
++          <div>
++            {state === 'conflict'
++              ? <Btn onClick={() => { discard(); void reload(); }}>Recharger la dernière version</Btn>
++              : <Btn onClick={() => { setActionError(null); void flush(); }}>Réessayer</Btn>}
++          </div>
++        </Panel>
++      )}
++
++      {editing
++        ? <PlanForm value={draft} lockedPositions={lockedPositions} onChange={(next) => { setActionError(null); setDraft(next); change(next); }} />
++        : <PlanDocument plan={isDraft ? preview(plan, draft) : plan} viewer="staff" />}
++
++      <div className="flex flex-col gap-4 print:hidden">
++        {actionError && <ErrorNote>{actionError}</ErrorNote>}
++        {isDraft && <div><Btn tone="primary" onClick={share} disabled={busy}>Partager au joueur</Btn></div>}
++
++        {plan.status === 'shared' && editing && (
++          <div>
++            <div className="flex flex-wrap gap-3">
++              <Btn tone="primary" onClick={() => void update()} disabled={state === 'saved' || state === 'saving'}>Mettre à jour le plan</Btn>
++              <Btn onClick={() => { discard(); setDraft(toDraft(plan)); setActionError(null); setEditing(false); }} disabled={state === 'saving'}>
++                Annuler les modifications
++              </Btn>
++            </div>
++            <p className="mt-2 text-sm" style={{ color: c.text.secondary }}>Changer un axe demande au joueur une nouvelle lecture.</p>
++          </div>
++        )}
++        {plan.status === 'shared' && !editing && (
++          <SharedActions plan={plan} busy={busy} run={run} reload={reload} onEdit={() => setEditing(true)} />
++        )}
++        <StaffNote planId={plan.id} initial={plan.staff_note} />
++      </div>
++    </div>
++  );
++}
++
++function SharedActions({ plan, busy, run, reload, onEdit }: {
++  plan: StaffPlan;
++  busy: boolean;
++  run: (action: () => Promise<unknown>) => Promise<void>;
++  reload: () => Promise<void>;
++  onEdit: () => void;
++}) {
++  const [outcomes, setOutcomes] = useState<Record<number, ObjectiveOutcome>>({});
++  const moment = openMoment(plan);
++  const toReview = moment ? plan.objectives.filter((o) => !findReview(o, moment, 'staff')?.locked) : [];
++  const staffDone = moment ? plan.objectives.every((o) => findReview(o, moment, 'staff')) : false;
++  const finalPublished = plan.objectives.length > 0 && plan.objectives.every((o) => findReview(o, 'final', 'staff')?.published_at);
++  const next: ReviewMoment | null = moment ? null : !plan.midpoint_opened_at ? 'midpoint' : !plan.final_opened_at ? 'final' : null;
++
++  return (
++    <>
++      {moment && (
++        <Panel title={MOMENT_LABELS[moment]}>
++          {toReview.length > 0 && <p>L&apos;avis du joueur s&apos;affiche une fois le tien enregistré. Il ne se modifie plus ensuite.</p>}
++          {toReview.map((o) => (
++            <ReviewForm key={`${o.id}-${moment}`} objective={o} moment={moment} author="staff" submit={submitStaffReview} onSaved={reload} />
++          ))}
++          {staffDone && (
++            <>
++              {plan.objectives.some((o) => !findReview(o, moment, 'player')) && (
++                <p>Le joueur n&apos;a pas répondu partout. Après publication, il ne pourra plus le faire.</p>
++              )}
++              <div><Btn tone="primary" disabled={busy} onClick={() => void run(() => publishReview(plan.id, moment))}>Publier au joueur</Btn></div>
++            </>
++          )}
++        </Panel>
++      )}
++
++      {finalPublished && (
++        <Panel title="Décision par axe">
++          {plan.objectives.map((o) => (
++            <fieldset key={o.id}>
++              <legend className="text-base font-semibold">{o.title}</legend>
++              <div className="flex flex-wrap gap-x-5">
++                {OUTCOMES.map((x) => (
++                  <label key={x.value} className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-base">
++                    <input type="radio" name={`decision-${o.id}`} checked={outcomes[o.position] === x.value}
++                      onChange={() => setOutcomes((prev) => ({ ...prev, [o.position]: x.value }))} />
++                    {x.label}
++                  </label>
++                ))}
++              </div>
++            </fieldset>
++          ))}
++          <div>
++            <Btn tone="primary" disabled={busy || plan.objectives.some((o) => !outcomes[o.position])} onClick={() => void run(() => closePlan(plan.id, outcomes))}>
++              Terminer le plan
++            </Btn>
++          </div>
++        </Panel>
++      )}
++
++      <div className="flex flex-wrap gap-3">
++        <Btn onClick={onEdit} disabled={busy}>Modifier le plan</Btn>
++        {next && (
++          <Btn disabled={busy} onClick={() => void run(() => openReview(plan.cycle_id, next, plan.id))}>
++            Ouvrir le {MOMENT_LABELS[next].toLowerCase()} pour ce joueur
++          </Btn>
++        )}
++        {!finalPublished && (
++          <Btn tone="quiet" disabled={busy} onClick={() => {
++            if (window.confirm('Clore sans bilan ? Pour un joueur qui quitte le groupe. Le plan reste dans son historique.')) void run(() => closePlan(plan.id));
++          }}>
++            Clore sans bilan
++          </Btn>
++        )}
++      </div>
++    </>
++  );
++}
++
++function StaffNote({ planId, initial }: { planId: string; initial: string }) {
++  const [note, setNote] = useState(initial);
++  const [saved, setSaved] = useState(initial);
++  const [failed, setFailed] = useState(false);
++  useUnsavedGuard(failed);
++
++  const save = async () => {
++    if (note === saved) return;
++    const sent = note;
++    try {
++      await saveStaffNote(planId, sent);
++      setSaved(sent);
++      setFailed(false);
++    } catch {
++      setFailed(true);
++    }
++  };
++
++  return (
++    <Panel title="Note du staff">
++      <TextField label="Jamais visible du joueur" multiline rows={4} maxLength={4000} value={note} onChange={setNote} onBlur={() => void save()}
++        hint={note === saved ? 'Enregistré' : 'Enregistrée quand tu quittes le champ'}
++        error={failed ? 'Note non enregistrée' : undefined} />
++      {failed && <div><Btn onClick={() => void save()}>Réessayer</Btn></div>}
++    </Panel>
++  );
++}

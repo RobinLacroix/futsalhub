@@ -14,6 +14,11 @@ function HeaderActions() {
   return (
     <>
       <IconButton
+        icon="flag-outline"
+        label="Cycle en cours"
+        onPress={() => router.push('/(tabs)/squad/cycle')}
+      />
+      <IconButton
         icon="cloud-upload-outline"
         label="Importer un effectif"
         onPress={() => router.push('/(tabs)/squad/import-players')}
@@ -72,6 +77,8 @@ export default function SquadLayout() {
       <Stack.Screen name="new-player" options={{ title: 'Nouveau joueur' }} />
       <Stack.Screen name="import-players" options={{ title: 'Importer un effectif' }} />
       <Stack.Screen name="[playerId]" options={{ title: 'Joueur' }} />
+      <Stack.Screen name="cycle" options={{ title: 'Cycle en cours' }} />
+      <Stack.Screen name="plan" options={{ title: 'Plan du joueur' }} />
       <Stack.Screen name="season-planning" options={{ headerShown: false }} />
     </Stack>
   );

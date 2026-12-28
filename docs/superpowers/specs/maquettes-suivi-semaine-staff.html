@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Maquettes : suivi, semaine, staff</title>
+<style>
+:root{--canvas:#F5F7FA;--surface:#fff;--sunken:#EBEEF3;--t1:#0E1116;--t2:#4A5568;--t3:#636D7B;--b:#E3E8EF;--b2:#C9D1DC;--ac:#5B4BD6;--fill:#6C5CE0;--acs:#EFEDFE;--pos:#0F766E;--poss:#E6F6F4;--neg:#C81E1E;--negs:#FDECEC;--war:#B45309;--wars:#FDF3E4}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--canvas:#0E1116;--surface:#161A22;--sunken:#090B0F;--t1:#F2F4F8;--t2:#A8B2C4;--t3:#78859C;--b:#232935;--b2:#333B4A;--ac:#8B7CFF;--acs:#1C1B3A;--pos:#2DD4BF;--poss:#0C2B2A;--neg:#FF5D5D;--negs:#33161A;--war:#FFB020;--wars:#2E2210}}
+:root[data-theme=dark]{--canvas:#0E1116;--surface:#161A22;--sunken:#090B0F;--t1:#F2F4F8;--t2:#A8B2C4;--t3:#78859C;--b:#232935;--b2:#333B4A;--ac:#8B7CFF;--acs:#1C1B3A;--pos:#2DD4BF;--poss:#0C2B2A;--neg:#FF5D5D;--negs:#33161A;--war:#FFB020;--wars:#2E2210}
+*{box-sizing:border-box;margin:0}body{background:var(--sunken);color:var(--t1);font:16px/1.5 -apple-system,system-ui,sans-serif;padding:24px 16px 48px}
+header,main{max-width:1240px;margin:auto}header{margin-bottom:24px}h1{font-size:28px;line-height:1.2;letter-spacing:-.5px}header p{color:var(--t2);max-width:70ch;margin-top:8px}
+#th{margin-top:12px}main{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:32px 24px;align-items:start}
+figure{min-width:0}figcaption{margin-bottom:8px;font-weight:600}figcaption span{display:block;font-weight:400;font-size:14px;color:var(--t2)}
+.ph{background:var(--canvas);border:1px solid var(--b2);border-radius:28px;padding:16px;display:grid;gap:12px;max-width:390px}.wide{grid-column:1/-1}.wide .ph{max-width:none;border-radius:16px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px}h2{font-size:22px;letter-spacing:-.3px;line-height:1.25}h3{font-size:16px;line-height:1.35}
+.c{background:var(--surface);border:1px solid var(--b);border-radius:12px;padding:12px;display:grid;gap:8px}.ac{border-color:var(--ac);background:var(--acs)}
+small,.s{font-size:14px;color:var(--t2)}.tag{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:600;border-radius:99px;padding:2px 10px;background:var(--sunken);color:var(--t2);white-space:nowrap}
+.pos{background:var(--poss);color:var(--pos)}.neg{background:var(--negs);color:var(--neg)}.war{background:var(--wars);color:var(--war)}.acc{background:var(--acs);color:var(--ac)}
+.row{display:flex;gap:12px;align-items:center;justify-content:space-between}.row>div:first-child{min-width:0}.row+.row{border-top:1px solid var(--b);padding-top:8px}
+button{font:inherit;font-weight:600;min-height:44px;border-radius:12px;border:1px solid var(--b2);background:var(--surface);color:var(--t1);padding:0 16px;cursor:pointer}button.p{background:var(--fill);border-color:var(--fill);color:#fff}button:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--sunken);border-radius:12px;padding:3px}.seg button{border:0;background:none;padding:0 4px;font-size:15px;color:var(--t2)}.seg [aria-pressed=true]{background:var(--surface);color:var(--t1)}
+.lv{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}.lv i{height:8px;border-radius:4px;background:var(--b2)}.lv i.on{background:var(--ac)}
+.hero{font-size:44px;font-weight:700;line-height:1;letter-spacing:-1px;font-variant-numeric:tabular-nums}.bar{height:12px;border-radius:6px;background:var(--b2);overflow:hidden}.bar i{display:block;height:100%;background:var(--fill)}
+ul{padding-left:20px}li+li{margin-top:4px}.pitch{width:100%;border-radius:12px;display:block}.inp{border:1px solid var(--b2);border-radius:12px;padding:10px 12px;min-height:44px;background:var(--surface)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:12px;align-items:start}.steps{display:flex;gap:8px;flex-wrap:wrap}
+</style></head><body>
+<header><h1>Suivi individuel, semaine et staff</h1><p>Maquettes de principe. Joueurs, adversaires et chiffres sont fictifs. Couleurs et tailles reprises de l'application.</p><button id="th">Changer de thème</button></header>
+<main>
+<figure><figcaption>1. Ma semaine<span>Joueur, premier onglet</span></figcaption><div class="ph">
+<h2>Ma semaine</h2>
+<div class="c ac"><h3>À faire : répondre pour mercredi</h3><small>Séance à 20h30, gymnase habituel</small><div class="row"><button class="p" style="flex:1">Présent</button><button>Absent</button><button>Retard</button></div></div>
+<div class="c"><div class="row"><small>Thème de la semaine</small><span class="tag war">Transition</span></div><h3>Pression porteur dès la perte</h3><p class="s">« Trois secondes pour le récupérer, ensuite on se replace. »</p></div>
+<div class="c"><small>À préparer avant mercredi, 4 min</small><div class="row"><div><h3>Notre repli contre Lynx FC</h3><small>Vidéo, 2 min</small></div><button aria-label="Ouvrir la vidéo">Voir</button></div><div class="row"><div><h3>Corner « Étoile »</h3><small>Schéma animé, 2 min</small></div><button aria-label="Ouvrir le corner Étoile">Voir</button></div></div>
+<div class="c"><div class="row"><div><h3>Vendredi 20h30</h3><small>Séance, sortie de pression</small></div><span class="tag pos">Présent</span></div><div class="row"><div><h3>Samedi 16h, Lynx FC</h3><small>Match, consignes disponibles</small></div><span class="tag acc">Convoqué</span></div></div>
+</div></figure>
+<figure><figcaption>2. Mon plan<span>Joueur, « Ma fiche »</span></figcaption><div class="ph">
+<h2>Ma fiche</h2><div class="seg"><button aria-pressed="true">Mon plan</button><button aria-pressed="false">Mes stats</button><button aria-pressed="false">Santé</button></div>
+<small>Cycle 1, du 12 janvier au 22 février. Point le 2 février.</small>
+<div class="c"><small>Mon rôle</small><h3>Ailier, créer le décalage</h3><p class="s"><b>Avec ballon :</b> fixer, puis libérer vite.<br><b>Sans ballon :</b> fermer l'axe côté opposé.</p></div>
+<div class="c"><small>Mes points forts</small><p>Un contre un. Volume de course.</p></div>
+<div class="c"><div class="row"><small>Axe 1</small><span class="tag acc">Se démarquer</span></div><h3>Jouer en 2 touches sous pression</h3><div><small>Mon avis : Parfois</small><div class="lv" role="img" aria-label="Niveau 2 sur 4"><i class="on"></i><i class="on"></i><i></i><i></i></div></div><p class="s"><b>Moi :</b> lever la tête avant de recevoir.<br><b>Le staff :</b> un retour après chaque match.</p></div>
+<div class="c"><div class="row"><small>Axe 2</small><span class="tag acc">Chercher le tir</span></div><h3>Lever la tête avant de frapper</h3><div><small>Mon avis : à donner</small><div class="lv" role="img" aria-label="Non renseigné"><i></i><i></i><i></i><i></i></div></div></div>
+<button class="p">Faire mon point</button></div></figure>
+<figure><figcaption>3. Fiche CPA<span>Joueur, Contenu puis CPA</span></figcaption><div class="ph">
+<div class="row"><h2>Corner « Étoile »</h2><span class="tag acc">Au programme samedi</span></div>
+<svg class="pitch" viewBox="0 0 360 200" role="img" aria-label="Schéma du corner : le ballon part du coin vers le joueur en retrait, un écran libère le second poteau"><rect width="360" height="200" fill="#1D5FA8"/><g fill="none" stroke="#fff" stroke-width="2" opacity=".8"><path d="M12 12H348V200M12 12V200M120 12a60 60 0 0 0 60 60 60 60 0 0 0 60-60"/></g><g stroke="#FFB020" stroke-width="3" fill="none"><path d="M24 24L150 130" stroke-dasharray="7 5"/><path d="M190 110L232 56"/></g><path d="M238 48l-2 13-9-7z" fill="#FFB020"/><g fill="#6C5CE0" stroke="#fff" stroke-width="2"><circle cx="24" cy="24" r="12"/><circle cx="155" cy="138" r="12"/><circle cx="188" cy="112" r="12"/><circle cx="120" cy="80" r="12"/></g><g fill="#fff" font-size="13" font-weight="700" text-anchor="middle"><text x="24" y="29">T</text><text x="155" y="143">F</text><text x="188" y="117">P</text><text x="120" y="85">É</text></g></svg>
+<button class="p">Lire l'animation</button>
+<div class="c"><small>Signal</small><h3>Main ouverte levée</h3></div>
+<div class="c"><small>Les rôles</small><ul><li><b>T, tireur :</b> passe tendue en retrait.</li><li><b>É, écran :</b> bloque le défenseur axial.</li><li><b>F, frappeur :</b> arrive lancé.</li><li><b>P, second poteau :</b> part au moment de la passe.</li></ul></div>
+<div class="c"><small>Réussi si</small><ul><li>L'écran est posé avant la passe.</li><li>Le second poteau est occupé au tir.</li></ul><p class="s"><b>Erreur fréquente :</b> partir trop tôt.</p></div>
+</div></figure>
+<figure><figcaption>4. Mon match, après publication<span>Joueur, depuis Ma semaine</span></figcaption><div class="ph">
+<h2>Lynx FC, 3 à 2</h2>
+<div class="c"><span class="tag pos" style="justify-self:start">✓ Point fort</span><p>Tes appels au second poteau ont créé deux occasions.</p></div>
+<div class="c"><div class="row"><span class="tag war">→ À travailler</span><small>Lié à ton axe 1</small></div><p>Sous pression, tu gardes encore le ballon une touche de trop.</p></div>
+<div class="c"><small>Mes clips</small><div class="row"><div><h3>Appel second poteau</h3><small>14 s</small></div><span class="tag pos">✓ Positif</span></div><div class="row"><div><h3>Perte dans l'axe</h3><small>11 s</small></div><span class="tag war">→ À corriger</span></div></div>
+<div class="c"><small>Les consignes du match</small><ul><li>Fermer l'axe, laisser le couloir.</li><li>Finir les actions.</li><li>Corner « Étoile » en priorité.</li></ul></div></div></figure>
+<figure><figcaption>5. Carte de mi-temps<span>Coach, fonctionne sans réseau</span></figcaption><div class="ph">
+<div class="row"><h2>Mi-temps</h2><button>Montrer</button></div>
+<div class="row"><div><small>Nous</small><div class="hero">1</div></div><div style="text-align:right"><small>Lynx FC</small><div class="hero">2</div></div></div>
+<div><div class="row"><b>9 tirs</b><b>14 tirs</b></div><div class="bar"><i style="width:39%"></i></div></div>
+<div class="c"><small>Trois faits</small><ul><li>11 de leurs 14 tirs viennent de notre côté gauche.</li><li>Leurs 2 buts sont venus en transition.</li><li>4 de nos 9 tirs sont cadrés.</li></ul></div>
+<div class="c"><small>Temps de jeu</small><div class="row"><span>Karim</span><b>17 min</b></div><div class="row"><span>Hugo</span><b>16 min</b></div><div class="row"><span>Pas encore entrés</span><b>Léo, Sami</b></div></div>
+<div class="c"><span class="tag war" style="justify-self:start">! 4 fautes cumulées</span></div>
+<div class="c"><small>Mes 3 messages</small><div class="inp">1. Fermer le côté gauche</div><div class="inp">2. Repli à trois</div><div class="inp s">3. Ajouter un message</div></div>
+<button class="p">Reprendre le match</button></div></figure>
+<figure><figcaption>6. Vue du cycle<span>Coach, depuis Effectif</span></figcaption><div class="ph">
+<h2>Cycle 1</h2><small>Point à mi-parcours dans 3 jours</small>
+<div class="steps"><span class="tag acc">Tous 18</span><span class="tag">Sans plan 2</span><span class="tag">Non lu 3</span><span class="tag">Point à faire 7</span></div>
+<div class="c"><div class="row"><div><h3>Léo</h3><small>Aucun plan</small></div><button>Créer</button></div><div class="row"><div><h3>Karim</h3><small>Partagé il y a 6 jours</small></div><span class="tag war">! Non lu</span></div><div class="row"><div><h3>Hugo</h3><small>Axe 1 : lui Souvent, staff Parfois</small></div><span class="tag acc">Écart à discuter</span></div><div class="row"><div><h3>Sami</h3><small>Avis du joueur reçu, le tien manque</small></div><button>Donner</button></div></div></div></figure>
+<figure class="wide"><figcaption>7. Débrief du lundi<span>Staff, web et iPad. Étape 2 sur 5</span></figcaption><div class="ph">
+<div class="top"><h2>Débrief, lundi 19 janvier</h2><small>Enregistré</small></div>
+<div class="steps"><span class="tag pos">✓ 1. Suites</span><span class="tag acc">2. Match A, 8 min</span><span class="tag">3. Match B</span><span class="tag">4. Joueurs</span><span class="tag">5. Semaine</span></div>
+<div class="cols"><div class="c"><div class="row"><h3>Lynx FC, 3 à 2</h3><span class="tag pos">✓ Tirs bien saisis</span></div><span class="tag war" style="justify-self:start">! Pertes de balle trop peu saisies</span><p class="s"><b>Consignes :</b> fermer l'axe, finir les actions.<br><b>Dit à la mi-temps :</b> fermer le côté gauche.</p></div>
+<div class="c"><h3>19 tirs concédés</h3><p class="s">Entre 9 et 16 sur les 8 derniers matchs.</p><p>D'où sont-ils partis après la mi-temps ?</p><div class="steps"><button class="p">✓ Confirmé vidéo</button><button>Circonstance</button><button>À suivre</button></div></div>
+<div class="c"><h3>2 buts encaissés en transition</h3><p class="s">Sur 2 buts encaissés au total.</p><p>Qui était en couverture à la perte ?</p><div class="steps"><button>Confirmé vidéo</button><button>Circonstance</button><button>À suivre</button></div></div></div>
+<div class="cols"><div><small>À garder</small><div class="inp">Occupation du second poteau</div></div><div><small>À corriger</small><div class="inp">Réaction à la perte</div></div></div>
+<div class="row"><button>Retour</button><button class="p">Passer au match B</button></div></div></figure>
+</main><script>document.getElementById('th').onclick=()=>{const r=document.documentElement,d=r.dataset.theme?r.dataset.theme==='dark':matchMedia('(prefers-color-scheme:dark)').matches;r.dataset.theme=d?'light':'dark'}</script></body></html>

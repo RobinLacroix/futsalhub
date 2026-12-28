@@ -23,6 +23,7 @@ import { getMatchPlayerRatingsBulk, getCoachNotesForMatches } from '../../../lib
 import { getPlayerFeedbackHistory, type PlayerFeedbackRow } from '../../../lib/services/feedback';
 import { supabase } from '../../../lib/supabase';
 import type { Player, Team, PlayerEvent } from '../../../types';
+import { PlanSummaryCard } from '../../../components/development/PlanSummaryCard';
 import { PlayerDetailView, type TrainingSession, type PlayerStats } from '../../../components/PlayerDetailView';
 import {
   Button,
@@ -74,7 +75,7 @@ export default function PlayerDetailScreen() {
   const { theme } = useTheme();
   const c = theme.colors;
   const router = useRouter();
-  const { activeTeamId, teams: allTeams } = useActiveTeam();
+  const { activeTeamId, canEditActiveTeam, teams: allTeams } = useActiveTeam();
   const { activeSeason } = useActiveSeason();
 
   const [player, setPlayer]           = useState<Player | null>(null);
@@ -340,6 +341,11 @@ export default function PlayerDetailScreen() {
         matchFilter={matchFilter}
         updatingTeamId={updatingTeamId}
         isManager={true}
+        planSlot={
+          canEditActiveTeam && playerTeams.some((t) => t.id === activeTeamId) ? (
+            <PlanSummaryCard playerId={player.id} playerName={`${player.first_name} ${player.last_name}`} teamId={activeTeamId} />
+          ) : undefined
+        }
         onMatchFilterChange={setMatchFilter}
         onAddToTeam={handleAddToTeam}
         onRemoveFromTeam={handleRemoveFromTeam}

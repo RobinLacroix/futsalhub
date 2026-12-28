@@ -31,6 +31,10 @@ function NotificationDeepLinkHandler() {
         case 'questionnaire':
           router.push('/(player-tabs)/questionnaires');
           break;
+        case 'plan_shared':
+        case 'plan_review_due':
+          router.push('/(player-tabs)/profile');
+          break;
         case 'absence_report':
         case 'injury': {
           const tid = data?.training_id;

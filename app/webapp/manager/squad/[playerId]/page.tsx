@@ -579,6 +579,13 @@ export default function PlayerProfilePage() {
         <ArrowLeft className="h-4 w-4" />
         Retour à l&apos;effectif
       </Link>
+      <Link
+        href={`/webapp/manager/squad/${player.id}/plan`}
+        className="ml-6 inline-flex items-center gap-2 mb-6 text-sm font-medium"
+        style={{ color: T.accent }}
+      >
+        Plan individuel
+      </Link>
 
       {/* ── Player card (FM style header) ─────────────────────────────── */}
       <div className="rounded-xl overflow-hidden mb-6" style={{ background: '#1B2F52', boxShadow: '0 2px 12px rgba(0,0,0,0.15)' }}>

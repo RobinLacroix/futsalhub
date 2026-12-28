@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import { defaultCycleDates, frToIso, isoToFr, matchesFilter, nextGroupMoment, rowStatus, urgency } from './lib/developmentCycle';
+import type { CycleRow } from './lib/services/developmentPlans';
+const p = { player_done: false, staff_done: false, published: false, max_gap: null };
+const row = (x: Partial<CycleRow>): CycleRow => ({ player_id: 'x', first_name: 'A', last_name: 'B', number: 1, position: null, has_account: true, plan_id: 'p', status: 'shared', shared_at: 'x', acknowledged_at: 'x', midpoint_opened_at: null, final_opened_at: null, starts_on: null, ends_on: null, objectives: [], midpoint: p, final: p, ...x });
+assert.deepEqual(defaultCycleDates('2027-01-11'), { midpoint_on: '2027-02-01', ends_on: '2027-02-21' });
+assert.equal(frToIso('31/02/2027'), null); assert.equal(frToIso('1/2/2027'), null);
+assert.equal(frToIso(isoToFr('2027-03-28')), '2027-03-28');
+assert.equal(rowStatus(row({ plan_id: null, status: null })), 'Aucun plan');
+assert.equal(rowStatus(row({ has_account: false, acknowledged_at: null })), 'Sans compte, à lire avec lui');
+assert.equal(matchesFilter(row({ has_account: false, acknowledged_at: null }), 'unread'), false);
+assert.equal(rowStatus(row({ midpoint_opened_at: 'x', midpoint: { ...p, player_done: true } })), 'Avis du joueur reçu, le tien manque');
+assert.equal(nextGroupMoment([row({})]), 'midpoint');
+assert.equal(nextGroupMoment([row({ midpoint_opened_at: 'x' })]), null);
+assert.equal(nextGroupMoment([row({ midpoint_opened_at: 'x', midpoint: { ...p, published: true } })]), 'final');
+assert.equal(nextGroupMoment([row({ starts_on: '2027-01-01' })]), null);
+assert.ok(urgency(row({ plan_id: null })) < urgency(row({ acknowledged_at: null })));
+console.log('vue du cycle : 12 vérifications passées');
