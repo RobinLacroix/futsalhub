@@ -449,8 +449,8 @@ export default function PlayerDetailScreen() {
             value={editForm.sequence_time_limit}
             onChangeText={v => setEditForm(f => ({ ...f, sequence_time_limit: v.replace(/\D/g, '') }))}
             keyboardType="number-pad"
-            placeholder="10"
-            hint="Durée maximale d'une séquence sur le terrain, en minutes."
+            placeholder="180"
+            hint="Durée maximale d'une séquence sur le terrain, en secondes (180 par défaut)."
             numeric
             containerStyle={styles.numberField}
           />
