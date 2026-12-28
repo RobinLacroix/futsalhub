@@ -43,8 +43,8 @@ export interface MetricDef {
 export const METRICS: readonly MetricDef[] = [
   { key: 'goals',          short: 'B',    long: 'Buts',            higherIsBetter: true,  normalizable: true },
   { key: 'assist',         short: 'PD',   long: 'Passes déc.',     higherIsBetter: true,  normalizable: true },
-  { key: 'plusMinusGoals', short: '+/-',  long: '+/- buts',        higherIsBetter: true,  normalizable: false },
-  { key: 'plusMinusShots', short: '+/-T', long: '+/- tirs',        higherIsBetter: true,  normalizable: false },
+  { key: 'plusMinusGoals', short: '+/-',  long: '+/- buts',        higherIsBetter: true,  normalizable: true },
+  { key: 'plusMinusShots', short: '+/-T', long: '+/- tirs',        higherIsBetter: true,  normalizable: true },
   { key: 'shot_on_target', short: 'TC',   long: 'Tirs cadrés',     higherIsBetter: true,  normalizable: true },
   { key: 'totalShots',     short: 'TT',   long: 'Tirs totaux',     higherIsBetter: true,  normalizable: true },
   { key: 'recovery',       short: 'Réc',  long: 'Récupérations',   higherIsBetter: true,  normalizable: true },
@@ -131,8 +131,13 @@ export function fmtTime(sec: number): string {
 
 export function fmtMetric(value: number | null, normalized: boolean, key: MetricKey): string {
   if (value == null) return '—';
-  if (normalized) return value.toFixed(1);
-  if (key === 'plusMinusGoals' || key === 'plusMinusShots') return value > 0 ? `+${value}` : String(value);
+  const signed = key === 'plusMinusGoals' || key === 'plusMinusShots';
+  if (normalized) {
+    // Arrondi avant le signe, pour ne jamais écrire « +0.0 » ou « -0.0 ».
+    const rounded = Math.round(value * 10) / 10 || 0;
+    return `${signed && rounded > 0 ? '+' : ''}${rounded.toFixed(1)}`;
+  }
+  if (signed) return value > 0 ? `+${value}` : String(value);
   return String(Math.round(value));
 }
 
@@ -156,13 +161,14 @@ export const SORT_OPTIONS: readonly SortOption[] = [
   { key: 'playerName',       label: 'Nom' },
 ] as const;
 
-function sortValue(row: PlayerStats, key: SortKey, normalized: boolean): number {
-  if (key === 'avgRating') return row.avgRating ?? -1;
+/** `null` = valeur affichée « — ». */
+function sortValue(row: PlayerStats, key: SortKey, normalized: boolean): number | null {
+  if (key === 'avgRating') return row.avgRating;
   if (key === 'matchesPlayed') return row.matchesPlayed;
   if (key === 'totalTimeSeconds') return row.totalTimeSeconds;
   if (key === 'playerName') return 0;
   const def = METRICS.find((m) => m.key === key);
-  if (normalized && def?.normalizable) return normalizedMetric(row, key) ?? -1;
+  if (normalized && def?.normalizable) return normalizedMetric(row, key);
   return rawMetric(row, key);
 }
 
@@ -175,6 +181,10 @@ export function sortRows(
   const sign = dir === 'asc' ? 1 : -1;
   return [...rows].sort((a, b) => {
     if (key === 'playerName') return sign * a.playerName.localeCompare(b.playerName);
-    return sign * (sortValue(a, key, normalized) - sortValue(b, key, normalized));
+    const va = sortValue(a, key, normalized);
+    const vb = sortValue(b, key, normalized);
+    // Sans valeur : en bas dans les deux sens, jamais devant un +/- négatif.
+    if (va == null || vb == null) return Number(va == null) - Number(vb == null);
+    return sign * (va - vb);
   });
 }
