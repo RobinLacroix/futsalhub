@@ -17,11 +17,12 @@
  *    défilement horizontal sur les métriques. Le refus du scroll horizontal
  *    était la décision fautive d'origine : elle a forcé la compression, donc la
  *    police minuscule, donc l'illisibilité, sans rien préserver.
- * 3. **Tri explicite** par un bouton, plus par des en-têtes de 19 points.
+ * 3. **Tri explicite** par un bouton, plus par des en-têtes de 19 points. Sur
+ *    iPad, où les colonnes sont larges, l'en-tête trie aussi au toucher.
  */
 
 import React, { useMemo, useState } from 'react';
-import { View, ScrollView, StyleSheet } from 'react-native';
+import { View, Pressable, ScrollView, StyleSheet } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTheme } from '../../contexts/ThemeContext';
 import { dataColor, deltaColor } from '../../lib/design/tokens';
@@ -66,6 +67,16 @@ export function PlayerStatsPanel({ rows, emptyDescription }: PlayerStatsPanelPro
     () => sortRows(rows, sortKey, sortDir, normalized),
     [rows, sortKey, sortDir, normalized],
   );
+
+  /** Critère déjà actif : inverse le sens. Sinon le plus haut d'abord, ou A pour le nom. */
+  const applySort = (key: SortKey) => {
+    haptics.select();
+    if (key === sortKey) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else {
+      setSortKey(key);
+      setSortDir(key === 'playerName' ? 'asc' : 'desc');
+    }
+  };
 
   if (rows.length === 0) {
     return (
@@ -115,7 +126,14 @@ export function PlayerStatsPanel({ rows, emptyDescription }: PlayerStatsPanelPro
       ) : null}
 
       {isTablet ? (
-        <StatsTableTablet rows={sorted} normalized={normalized} benchmarks={benchmarks} />
+        <StatsTableTablet
+          rows={sorted}
+          normalized={normalized}
+          benchmarks={benchmarks}
+          sortKey={sortKey}
+          sortDir={sortDir}
+          onSort={applySort}
+        />
       ) : (
         <View style={{ gap: theme.space.md }}>
           {sorted.map((row, i) => (
@@ -144,11 +162,7 @@ export function PlayerStatsPanel({ rows, emptyDescription }: PlayerStatsPanelPro
               variant={active ? 'accent' : 'flat'}
               padding="sm"
               onPress={() => {
-                if (active) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
-                else {
-                  setSortKey(opt.key);
-                  setSortDir(opt.key === 'playerName' ? 'asc' : 'desc');
-                }
+                applySort(opt.key);
                 setSortSheet(false);
               }}
               accessibilityLabel={`Trier par ${opt.label}`}
@@ -356,26 +370,65 @@ function StatsTableTablet({
   rows,
   normalized,
   benchmarks,
+  sortKey,
+  sortDir,
+  onSort,
 }: {
   rows: PlayerStats[];
   normalized: boolean;
   benchmarks: ReturnType<typeof computeBenchmarks>;
+  sortKey: SortKey;
+  sortDir: 'asc' | 'desc';
+  onSort: (key: SortKey) => void;
 }) {
   const { theme } = useTheme();
   const c = theme.colors;
 
-  const headerCell = (label: string, width: number, align: 'left' | 'center' = 'center') => (
-    <View key={label} style={{ width, paddingHorizontal: theme.space.sm }}>
-      <Text
-        variant="tableHeader"
-        tone="tertiary"
-        numberOfLines={1}
-        style={{ textAlign: align }}
+  const headerCell = (
+    key: SortKey,
+    label: string,
+    width: number,
+    align: 'left' | 'center' = 'center',
+  ) => {
+    const active = key === sortKey;
+    const name = SORT_OPTIONS.find((o) => o.key === key)?.label ?? label;
+    return (
+      <Pressable
+        key={key}
+        onPress={() => onSort(key)}
+        accessibilityRole="button"
+        accessibilityLabel={`Trier par ${name}`}
+        accessibilityState={{ selected: active }}
+        accessibilityValue={
+          active ? { text: sortDir === 'desc' ? 'décroissant' : 'croissant' } : undefined
+        }
+        style={({ pressed }) => [
+          styles.headerCell,
+          {
+            width,
+            justifyContent: align === 'left' ? 'flex-start' : 'center',
+            paddingHorizontal: align === 'left' ? theme.space.sm : 0,
+            opacity: pressed ? 0.6 : 1,
+          },
+        ]}
       >
-        {label}
-      </Text>
-    </View>
-  );
+        {/* Largeur réservée des deux côtés : le libellé reste centré et ne bouge pas. */}
+        {align === 'center' ? <View style={styles.sortIcon} /> : null}
+        <Text variant="tableHeader" tone={active ? 'accent' : 'tertiary'} numberOfLines={1}>
+          {label}
+        </Text>
+        <View style={styles.sortIcon}>
+          {active ? (
+            <Ionicons
+              name={sortDir === 'asc' ? 'arrow-up' : 'arrow-down'}
+              size={11}
+              color={c.accent.default}
+            />
+          ) : null}
+        </View>
+      </Pressable>
+    );
+  };
 
   return (
     <Card variant="flat" padding="none">
@@ -388,7 +441,7 @@ function StatsTableTablet({
               { backgroundColor: c.bg.sunken, borderBottomColor: c.border.subtle },
             ]}
           >
-            {headerCell('Joueur', NAME_COL_WIDTH, 'left')}
+            {headerCell('playerName', 'Joueur', NAME_COL_WIDTH, 'left')}
           </View>
           {rows.map((row, i) => (
             <View
@@ -422,10 +475,10 @@ function StatsTableTablet({
                 { backgroundColor: c.bg.sunken, borderBottomColor: c.border.subtle },
               ]}
             >
-              {headerCell('M', 48)}
-              {headerCell('Temps', 74)}
-              {METRICS.map((def) => headerCell(def.short, METRIC_COL_WIDTH))}
-              {headerCell('Note', METRIC_COL_WIDTH)}
+              {headerCell('matchesPlayed', 'M', 48)}
+              {headerCell('totalTimeSeconds', 'Temps', 74)}
+              {METRICS.map((def) => headerCell(def.key, def.short, METRIC_COL_WIDTH))}
+              {headerCell('avgRating', 'Note', METRIC_COL_WIDTH)}
             </View>
 
             {rows.map((row, i) => (
@@ -540,8 +593,17 @@ const styles = StyleSheet.create({
   tableHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 40,
+    height: 44,
     borderBottomWidth: 1,
+  },
+  headerCell: {
+    height: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  sortIcon: {
+    width: 11,
   },
   tableRow: {
     flexDirection: 'row',

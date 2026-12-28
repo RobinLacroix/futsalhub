@@ -23,6 +23,9 @@ export type PlayerStats = {
   assist: number;
   yellow_cards: number;
   red_cards: number;
+  /** Buts marqués et encaissés par l'équipe, joueur sur le terrain : le détail du +/-. */
+  goalsFor: number;
+  goalsAgainst: number;
   plusMinusGoals: number;
   plusMinusShots: number;
   totalTimeSeconds: number;
@@ -34,6 +37,8 @@ export type PlayerStats = {
 export type MetricKey =
   | 'goals'
   | 'assist'
+  | 'goalsFor'
+  | 'goalsAgainst'
   | 'plusMinusGoals'
   | 'plusMinusShots'
   | 'shot_on_target'
@@ -62,6 +67,8 @@ export interface MetricDef {
 export const METRICS: readonly MetricDef[] = [
   { key: 'goals',          short: 'B',    long: 'Buts',            higherIsBetter: true,  normalizable: true },
   { key: 'assist',         short: 'PD',   long: 'Passes déc.',     higherIsBetter: true,  normalizable: true },
+  { key: 'goalsFor',       short: 'B+',   long: 'Buts pour',       higherIsBetter: true,  normalizable: true },
+  { key: 'goalsAgainst',   short: 'B-',   long: 'Buts contre',     higherIsBetter: false, normalizable: true },
   { key: 'plusMinusGoals', short: '+/-',  long: '+/- buts',        higherIsBetter: true,  normalizable: false },
   { key: 'plusMinusShots', short: '+/-T', long: '+/- tirs',        higherIsBetter: true,  normalizable: false },
   { key: 'shot_on_target', short: 'TC',   long: 'Tirs cadrés',     higherIsBetter: true,  normalizable: true },
@@ -193,27 +200,33 @@ export interface SortOption {
   label: string;
 }
 
-/** Options proposées dans le sélecteur de tri explicite. */
+/** Critères de tri : sélecteur explicite, et en-têtes du tableau tablette. */
 export const SORT_OPTIONS: readonly SortOption[] = [
   { key: 'avgRating',        label: 'Note data' },
   { key: 'goals',            label: 'Buts' },
   { key: 'assist',           label: 'Passes décisives' },
+  { key: 'goalsFor',         label: 'Buts pour' },
+  { key: 'goalsAgainst',     label: 'Buts contre' },
   { key: 'plusMinusGoals',   label: '+/- buts' },
   { key: 'plusMinusShots',   label: '+/- tirs' },
+  { key: 'shot_on_target',   label: 'Tirs cadrés' },
+  { key: 'totalShots',       label: 'Tirs totaux' },
   { key: 'recovery',         label: 'Récupérations' },
   { key: 'ball_loss',        label: 'Pertes de balle' },
+  { key: 'cards',            label: 'Cartons' },
   { key: 'totalTimeSeconds', label: 'Temps de jeu' },
   { key: 'matchesPlayed',    label: 'Matchs joués' },
   { key: 'playerName',       label: 'Nom' },
 ] as const;
 
-function sortValue(row: PlayerStats, key: SortKey, normalized: boolean): number {
-  if (key === 'avgRating') return row.avgRating ?? -1;
+/** `null` = valeur affichée « — ». */
+function sortValue(row: PlayerStats, key: SortKey, normalized: boolean): number | null {
+  if (key === 'avgRating') return row.avgRating;
   if (key === 'matchesPlayed') return row.matchesPlayed;
   if (key === 'totalTimeSeconds') return row.totalTimeSeconds;
   if (key === 'playerName') return 0;
   const def = METRICS.find((m) => m.key === key);
-  if (normalized && def?.normalizable) return normalizedMetric(row, key) ?? -1;
+  if (normalized && def?.normalizable) return normalizedMetric(row, key);
   return rawMetric(row, key);
 }
 
@@ -226,6 +239,10 @@ export function sortRows(
   const sign = dir === 'asc' ? 1 : -1;
   return [...rows].sort((a, b) => {
     if (key === 'playerName') return sign * a.playerName.localeCompare(b.playerName);
-    return sign * (sortValue(a, key, normalized) - sortValue(b, key, normalized));
+    const va = sortValue(a, key, normalized);
+    const vb = sortValue(b, key, normalized);
+    // Sans valeur : en bas dans les deux sens, jamais en tête d'un tri croissant.
+    if (va == null || vb == null) return Number(va == null) - Number(vb == null);
+    return sign * (va - vb);
   });
 }
