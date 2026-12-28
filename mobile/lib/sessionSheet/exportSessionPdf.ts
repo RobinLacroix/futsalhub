@@ -1,5 +1,6 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
+import { requireOptionalNativeModule } from 'expo';
 import { getClubIdentity } from '../services/clubs';
 import { getSchematicsByIds } from '../services/schematicsService';
 import type { SessionBlock, SessionMeta } from '../services/sessionsService';
@@ -23,15 +24,14 @@ export interface ExportSessionInput {
 
 /**
  * expo-print est un module natif : il n'existe que dans les builds faits après son
- * ajout. Chargé ici, et pas en tête de fichier, pour qu'une mise à jour à distance
- * reçue par un ancien build ne fasse pas planter l'écran.
+ * ajout. On vérifie sa présence AVANT de l'importer : en production, une erreur au
+ * chargement d'un module ferme l'application, un try/catch ne la rattrape pas.
  */
 async function chargerImpression() {
-  try {
-    return await import('expo-print');
-  } catch {
+  if (!requireOptionalNativeModule('ExpoPrint')) {
     throw new Error('L’export PDF demande la dernière version de l’application. Mets-la à jour, puis réessaie.');
   }
+  return import('expo-print');
 }
 
 /** Fiche PDF de la séance, proposée dans la feuille de partage (AirDrop, Fichiers, impression...). */
