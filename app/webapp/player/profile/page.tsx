@@ -1,12 +1,11 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { format, parseISO } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import {
   Activity, AlertCircle, BarChart2, Calendar, CheckCircle2,
-  Loader2, Trophy, User, Zap, Gauge, Clock3,
-  Mic, Stethoscope, Ban, MessageSquare, Trash2, HeartPulse, Pencil, X,
+  Loader2, Trophy, User, Zap, Gauge, Trash2, HeartPulse, Pencil,
 } from 'lucide-react';
 import { usePlayerProfile } from '../../hooks/usePlayerProfile';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -20,9 +19,13 @@ import { getMyFeedbackHistory, type PlayerTrainingFeedbackRow } from '@/lib/serv
 import { INTENSITY_COLORS, INTENSITY_LABELS, zoneLabel, toPayload } from '@/lib/painMap';
 import BodyMap, { type PainSelection } from '@/components/BodyMap';
 import type { PainReportGroup, PlayerStatus } from '@/types';
-import { MyPlanPanel } from './MyPlanPanel';
+import { getPlayerMatchStats } from '@/lib/services/playerMatchStatsService';
+import { DetailDialog, type DetailDialogColors } from '../../components/DetailDialog';
+import { PlayerBand, PlayerBandMeta, PlayerBandStats, type MatchTypeFilter } from '../../components/player-dashboard/PlayerBand';
+import { MatchTable, PlayerDashboard, type DetailKey, type MatchesState } from '../../components/player-dashboard/PlayerDashboard';
+import { DashboardThemeContext, playerDashboardTheme } from '../../components/player-dashboard/playerTheme';
+import { MyPlanCard } from './MyPlanCard';
 import { PlayerTestsPanel } from './PlayerTestsPanel';
-import { PlayerMatchList } from './PlayerMatchList';
 import PlayerPerformanceProfile from '../../components/PlayerPerformanceProfile';
 
 // ─── Palette dérivée du thème actif (voir lib/design/tokens.ts) ───────────────
@@ -50,24 +53,10 @@ function paletteFrom(c: ThemeColors) {
 }
 type Palette = ReturnType<typeof paletteFrom>;
 
-type MatchFilter = 'all' | 'Championnat' | 'Coupe' | 'Amical';
+/** Le calcul de la note du match est un outil du staff : jamais lu ici. */
+const NO_RATINGS: ReadonlyMap<string, number> = new Map();
+
 type TrainingSessionStatus = PlayerStatus | 'not_recorded';
-
-const MATCH_FILTERS: { key: MatchFilter; label: string }[] = [
-  { key: 'all',         label: 'Tous'          },
-  { key: 'Championnat', label: 'Championnat'   },
-  { key: 'Coupe',       label: 'Coupe'         },
-  { key: 'Amical',      label: 'Amical'        },
-];
-
-function calcAge(birthDate: string): number {
-  const today = new Date();
-  const birth = new Date(birthDate);
-  let age = today.getFullYear() - birth.getFullYear();
-  const m = today.getMonth() - birth.getMonth();
-  if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) age--;
-  return age;
-}
 
 function fmtMonth(iso: string) {
   return new Date(iso).toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' });
@@ -92,17 +81,20 @@ function isGoalkeeper(position?: string) {
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function PlayerProfilePage() {
-  const { player } = usePlayerProfile();
+  const { player, loading: playerLoading } = usePlayerProfile();
   const { theme } = useTheme();
   const T = paletteFrom(theme.colors);
   const { activeSeason } = useActiveSeasonContext();
 
-  const [matchFilter, setMatchFilter] = useState<MatchFilter>('all');
+  const [matchFilter, setMatchFilter] = useState<MatchTypeFilter>('all');
+  const [matches,     setMatches]     = useState<MatchesState>(null);
+  const [detail,      setDetail]      = useState<DetailKey | null>(null);
   const [teamId,      setTeamId]      = useState<string | null>(null);
   const [stats,       setStats]       = useState<Awaited<ReturnType<typeof playersService.getPlayerStats>> | null>(null);
   const [radarData,   setRadarData]   = useState<Awaited<ReturnType<typeof playersService.getPlayerRadarStats>> | null>(null);
   const [feedback,    setFeedback]    = useState<PlayerTrainingFeedbackRow[]>([]);
   const [loading,     setLoading]     = useState(true);
+  const dashboardTheme = useMemo(() => playerDashboardTheme(theme.colors), [theme.colors]);
   const [statsLoading, setStatsLoading] = useState(false);
   const [feedbackLoading, setFeedbackLoading] = useState(false);
   const [error,       setError]       = useState<string | null>(null);
@@ -133,8 +125,7 @@ export default function PlayerProfilePage() {
     if (!player?.id) return;
     setFeedbackLoading(true);
     try {
-      const rows = await getMyFeedbackHistory();
-      setFeedback(rows.slice().reverse().slice(0, 10)); // last 10, most recent first
+      setFeedback(await getMyFeedbackHistory()); // du plus ancien au plus récent
     } catch { setFeedback([]); }
     finally { setFeedbackLoading(false); }
   }, [player?.id]);
@@ -159,15 +150,26 @@ export default function PlayerProfilePage() {
     setStatsLoading(true);
     setStats(null); setRadarData(null);
     Promise.all([
-      playersService.getPlayerStats(player.id, teamId, matchFilter),
-      playersService.getPlayerRadarStats(player.id, teamId, matchFilter),
+      playersService.getPlayerStats(player.id, teamId, matchFilter, activeSeason),
+      playersService.getPlayerRadarStats(player.id, teamId, matchFilter, activeSeason),
     ]).then(([s, r]) => {
       if (!cancelled) { setStats(s); setRadarData(r); }
     }).catch(() => {}).finally(() => {
       if (!cancelled) setStatsLoading(false);
     });
     return () => { cancelled = true; };
-  }, [player?.id, teamId, matchFilter]);
+  }, [player?.id, teamId, matchFilter, activeSeason]);
+
+  useEffect(() => {
+    if (!player?.id || loading) return;
+    if (!teamId) { setMatches([]); return; }
+    let cancelled = false;
+    setMatches(null);
+    getPlayerMatchStats(player.id, teamId, matchFilter, activeSeason)
+      .then(rows => { if (!cancelled) setMatches(rows); })
+      .catch(() => { if (!cancelled) setMatches('error'); });
+    return () => { cancelled = true; };
+  }, [player?.id, loading, teamId, matchFilter, activeSeason]);
 
   const deletePain = useCallback(async (reportGroup: string) => {
     if (!confirm('Supprimer ce signalement ? Cette action est définitive.')) return;
@@ -176,6 +178,15 @@ export default function PlayerProfilePage() {
   }, []);
 
   const [editingPain, setEditingPain] = useState<PainReportGroup | null>(null);
+
+  if (playerLoading || (player && loading)) {
+    return (
+      <div style={{ background: T.pageBg, minHeight: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', height: 240 }}>
+        <Loader2 size={24} color={T.textFaint} style={{ animation: 'spin 1s linear infinite' }} />
+        <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
+      </div>
+    );
+  }
 
   if (!player) {
     return (
@@ -187,17 +198,6 @@ export default function PlayerProfilePage() {
       </div>
     );
   }
-
-  if (loading) {
-    return (
-      <div style={{ background: T.pageBg, minHeight: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', height: 240 }}>
-        <Loader2 size={24} color={T.textFaint} style={{ animation: 'spin 1s linear infinite' }} />
-        <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
-      </div>
-    );
-  }
-
-  const initials = `${player.first_name?.[0] ?? ''}${player.last_name?.[0] ?? ''}`.toUpperCase();
 
   // Assiduité = séances passées où le joueur est convoqué, toutes équipes confondues.
   const countedSessions = allSessions.filter(s => s.isConvoked && new Date(s.date).getTime() < Date.now());
@@ -214,60 +214,31 @@ export default function PlayerProfilePage() {
     present: T.green, late: T.amber, absent: T.red, injured: T.blue, not_recorded: T.border,
   }[status]);
 
-  return (
-    <div style={{ background: T.pageBg, minHeight: '100%' }}>
-      {error && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: T.redBg, padding: '10px 20px', borderBottom: '1px solid #fee2e2' }}>
-          <AlertCircle size={15} color={T.red} style={{ flexShrink: 0 }} />
-          <span style={{ flex: 1, fontSize: 13, color: T.red }}>{error}</span>
-          <button onClick={loadBase} style={{ fontSize: 13, fontWeight: 700, color: T.red, background: 'none', border: 'none', cursor: 'pointer' }}>Réessayer</button>
-        </div>
-      )}
+  const dialogColors = { bg: T.pageBg, header: T.cardBg, border: T.border, text: T.text };
 
-      <div style={{ maxWidth: 680, margin: '0 auto', padding: '24px 20px 48px' }}>
-        {/* ── Player card ────────────────────────────────────────── */}
-        <div style={{ background: T.cardBg, borderRadius: 14, border: `1px solid ${T.border}`, borderLeft: `4px solid ${T.navy}`, padding: '20px', marginBottom: 16, boxShadow: '0 1px 3px rgba(15,23,42,0.05)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            <div style={{ width: 52, height: 52, borderRadius: 14, background: T.navy, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-              {player.number != null
-                ? <span style={{ color: '#fff', fontWeight: 900, fontSize: 20 }}>#{player.number}</span>
-                : <span style={{ color: '#fff', fontWeight: 800, fontSize: 15 }}>{initials}</span>
-              }
+  // Sections complètes : seule celle de la brique ouverte est montée, dans le panneau.
+  const sections = (
+    <>
+      {detail === 'performance' && (
+        <>
+        {/* ── Radar chart ────────────────────────────────────────── */}
+        <Section title="Profil de performance" icon={<Activity size={14} color={T.navy} />}>
+          {radarData && radarData.matchCount > 0 ? (
+            <PlayerPerformanceProfile
+              data={radarData}
+              isGoalkeeper={isGoalkeeper(player.position)}
+              colors={dashboardTheme.profile}
+            />
+          ) : statsLoading ? (
+            <div style={{ display: 'flex', justifyContent: 'center', padding: '24px 0' }}>
+              <Loader2 size={20} color={T.textFaint} style={{ animation: 'spin 1s linear infinite' }} />
             </div>
-            <div style={{ flex: 1 }}>
-              <p style={{ fontSize: 18, fontWeight: 800, color: T.text, margin: 0, letterSpacing: '-0.3px' }}>
-                {player.first_name} {player.last_name}
-              </p>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 5 }}>
-                {player.position && <Tag text={player.position} />}
-                {player.strong_foot && <Tag text={`Pied ${player.strong_foot}`} />}
-                {player.birth_date && <Tag text={`${calcAge(player.birth_date)} ans`} />}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <MyPlanPanel />
-
-        {/* ── Match filter ───────────────────────────────────────── */}
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
-          {MATCH_FILTERS.map(f => (
-            <button
-              key={f.key}
-              onClick={() => setMatchFilter(f.key)}
-              style={{
-                padding: '6px 14px', borderRadius: 20, cursor: 'pointer', fontSize: 12, fontWeight: 600,
-                border: `1.5px solid ${matchFilter === f.key ? T.navy : T.border}`,
-                background: matchFilter === f.key ? T.navy : T.cardBg,
-                color: matchFilter === f.key ? '#fff' : T.textMuted,
-                transition: 'all 0.15s',
-              }}
-            >
-              {f.label}
-            </button>
-          ))}
-          {statsLoading && <Loader2 size={14} color={T.textFaint} style={{ animation: 'spin 1s linear infinite', marginLeft: 4, alignSelf: 'center' }} />}
-        </div>
+          ) : (
+            <p style={{ fontSize: 13, color: T.textFaint, textAlign: 'center', padding: '16px 0', margin: 0 }}>
+              Pas encore assez de données pour afficher le profil.
+            </p>
+          )}
+        </Section>
 
         {/* ── Stats grid ─────────────────────────────────────────── */}
         <Section title="Statistiques" icon={<BarChart2 size={14} color={T.navy} />}>
@@ -307,60 +278,15 @@ export default function PlayerProfilePage() {
             </div>
           </Section>
         )}
-
-        {/* ── Match par match ────────────────────────────────────── */}
+        </>
+      )}
+      {detail === 'matches' && (
         <Section title="Match par match" icon={<Calendar size={14} color={T.navy} />}>
-          <PlayerMatchList playerId={player.id} teamId={teamId} filter={matchFilter} />
+          <MatchTable matches={matches} ratingByMatch={NO_RATINGS} />
         </Section>
-
-        {/* ── Radar chart ────────────────────────────────────────── */}
-        <Section title="Profil de performance" icon={<Activity size={14} color={T.navy} />}>
-          {radarData && radarData.matchCount > 0 ? (
-            <PlayerPerformanceProfile
-              data={radarData}
-              isGoalkeeper={isGoalkeeper(player.position)}
-              colors={{
-                surface: T.cardBg, track: T.cardBg2, border: T.border, text: T.text, textMuted: T.textMuted, accent: T.blue,
-                tones: {
-                  low: T.red, mid: T.amber, good: T.green, elite: theme.colors.chartSeries[4],
-                  Finition: theme.colors.chartSeries[4], But: theme.colors.chartSeries[4],
-                  Création: theme.colors.chartSeries[5], Ballon: T.green, Impact: T.amber,
-                },
-              }}
-            />
-          ) : statsLoading ? (
-            <div style={{ display: 'flex', justifyContent: 'center', padding: '24px 0' }}>
-              <Loader2 size={20} color={T.textFaint} style={{ animation: 'spin 1s linear infinite' }} />
-            </div>
-          ) : (
-            <p style={{ fontSize: 13, color: T.textFaint, textAlign: 'center', padding: '16px 0', margin: 0 }}>
-              Pas encore assez de données pour afficher le profil.
-            </p>
-          )}
-        </Section>
-
-        {/* ── Tests physiques ─────────────────────────────────────── */}
-        <Section title="Tests physiques" icon={<Gauge size={14} color={T.navy} />}>
-          <PlayerTestsPanel playerId={player.id} showSquadReference={false} />
-        </Section>
-
-        {/* ── Feedback history ───────────────────────────────────── */}
-        <Section title="Ressenti après séance" icon={<Zap size={14} color={T.navy} />}>
-          {feedbackLoading ? (
-            <div style={{ display: 'flex', justifyContent: 'center', padding: '24px 0' }}>
-              <Loader2 size={20} color={T.textFaint} style={{ animation: 'spin 1s linear infinite' }} />
-            </div>
-          ) : feedback.length === 0 ? (
-            <p style={{ fontSize: 13, color: T.textFaint, textAlign: 'center', padding: '16px 0', margin: 0 }}>Aucun questionnaire rempli pour l&apos;instant.</p>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {feedback.map(row => (
-                <FeedbackRow key={row.training_id ?? row.match_id ?? row.date} row={row} />
-              ))}
-            </div>
-          )}
-        </Section>
-
+      )}
+      {detail === 'attendance' && (
+        <>
         {/* ── Training attendance ────────────────────────────────── */}
         <Section title="Présence aux séances" icon={<Calendar size={14} color={T.navy} />}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: monthGroups.length > 0 ? 14 : 0 }}>
@@ -407,7 +333,30 @@ export default function PlayerProfilePage() {
             </>
           )}
         </Section>
-
+        </>
+      )}
+      {detail === 'feedback' && (
+        <>
+        {/* ── Feedback history ───────────────────────────────────── */}
+        <Section title="Ressenti après séance" icon={<Zap size={14} color={T.navy} />}>
+          {feedbackLoading ? (
+            <div style={{ display: 'flex', justifyContent: 'center', padding: '24px 0' }}>
+              <Loader2 size={20} color={T.textFaint} style={{ animation: 'spin 1s linear infinite' }} />
+            </div>
+          ) : feedback.length === 0 ? (
+            <p style={{ fontSize: 13, color: T.textFaint, textAlign: 'center', padding: '16px 0', margin: 0 }}>Aucun questionnaire rempli pour l&apos;instant.</p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {feedback.slice().reverse().map(row => (
+                <FeedbackRow key={row.training_id ?? row.match_id ?? row.date} row={row} />
+              ))}
+            </div>
+          )}
+        </Section>
+        </>
+      )}
+      {detail === 'pain' && (
+        <>
         {/* ── Douleurs ───────────────────────────────────────────── */}
         <Section title="Suivi des douleurs" icon={<HeartPulse size={14} color={T.navy} />}>
           {painLoading ? (
@@ -422,21 +371,77 @@ export default function PlayerProfilePage() {
             </div>
           )}
         </Section>
-      </div>
-
-      {editingPain && (
-        <PainReportEditModal
-          group={editingPain}
-          onClose={() => setEditingPain(null)}
-          onSaved={(updated) => {
-            setPainReports(prev => prev.map(g => g.report_group === updated.report_group ? updated : g));
-            setEditingPain(null);
-          }}
-        />
+        </>
       )}
+      {detail === 'tests' && (
+        <>
+        {/* ── Tests physiques ─────────────────────────────────────── */}
+        <Section title="Tests physiques" icon={<Gauge size={14} color={T.navy} />}>
+          <PlayerTestsPanel playerId={player.id} showSquadReference={false} />
+        </Section>
+        </>
+      )}
+    </>
+  );
 
-      <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
-    </div>
+  return (
+    <DashboardThemeContext.Provider value={dashboardTheme}>
+      {/* En bas : la place du bouton flottant « Signaler une douleur ». */}
+      <div className="w-full pb-12 [--dashboard-offset:14.5rem]">
+        {error && (
+          <div role="alert" className="mb-2.5 flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm" style={{ background: T.redBg, color: T.red }}>
+            <AlertCircle size={15} className="shrink-0" aria-hidden />
+            <span className="flex-1">{error}</span>
+            <button type="button" onClick={loadBase} className="font-bold underline">Réessayer</button>
+          </div>
+        )}
+
+        <PlayerBand
+          badge={player.number ?? <User className="h-7 w-7 text-slate-300" />}
+          lastName={player.last_name}
+          firstName={player.first_name}
+          meta={<PlayerBandMeta player={player} />}
+        >
+          <PlayerBandStats stats={stats} filter={matchFilter} onFilterChange={setMatchFilter} />
+        </PlayerBand>
+
+        <PlayerDashboard
+          playerId={player.id}
+          planTile={<MyPlanCard />}
+          isGoalkeeper={isGoalkeeper(player.position)}
+          profile={radarData}
+          profileLoading={statsLoading}
+          matches={matches}
+          ratingByMatch={NO_RATINGS}
+          attendance={{ pct: attPct, attended: attPresent + attLate, recorded: attRecorded }}
+          sessions={countedSessions}
+          feedbackRows={feedback}
+          painReports={painReports}
+          onOpen={setDetail}
+        />
+
+        {detail && (
+          <DetailDialog title="Ma fiche" colors={dialogColors} onClose={() => setDetail(null)}>
+            {sections}
+          </DetailDialog>
+        )}
+
+        {/* À côté du panneau et non dedans : sa fermeture remonterait jusqu'à lui. */}
+        {editingPain && (
+          <PainReportEditDialog
+            group={editingPain}
+            colors={dialogColors}
+            onClose={() => setEditingPain(null)}
+            onSaved={(updated) => {
+              setPainReports(prev => prev.map(g => g.report_group === updated.report_group ? updated : g));
+              setEditingPain(null);
+            }}
+          />
+        )}
+
+        <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
+      </div>
+    </DashboardThemeContext.Provider>
   );
 }
 
@@ -492,13 +497,14 @@ function PainReportRow({ group, onDelete, onEdit }: { group: PainReportGroup; on
   );
 }
 
-// ─── PainReportEditModal ───────────────────────────────────────────────────────
+// ─── PainReportEditDialog ───────────────────────────────────────────────────────
 // report_group est l'unité atomique côté RPC (update_my_pain_report remplace
 // toutes les lignes du groupe) : on réédite l'ensemble zones/note/onset d'une
 // même déclaration, pas une zone isolée.
 
-function PainReportEditModal({ group, onClose, onSaved }: {
+function PainReportEditDialog({ group, colors, onClose, onSaved }: {
   group: PainReportGroup;
+  colors: DetailDialogColors;
   onClose: () => void;
   onSaved: (updated: PainReportGroup) => void;
 }) {
@@ -536,22 +542,8 @@ function PainReportEditModal({ group, onClose, onSaved }: {
   };
 
   return (
-    <div
-      style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'rgba(15,23,42,0.4)', backdropFilter: 'blur(2px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
-      onClick={onClose}
-    >
-      <div
-        style={{ background: T.cardBg, borderRadius: 18, width: '100%', maxWidth: 520, maxHeight: '90vh', overflow: 'auto', boxShadow: '0 20px 60px rgba(15,23,42,0.2)' }}
-        onClick={e => e.stopPropagation()}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '20px 22px 16px', borderBottom: `1px solid ${T.divider}` }}>
-          <p style={{ fontSize: 16, fontWeight: 800, color: T.text, margin: 0 }}>Modifier ta déclaration</p>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4 }}>
-            <X size={18} color={T.textFaint} />
-          </button>
-        </div>
-
-        <div style={{ padding: '20px 22px 24px', display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <DetailDialog title="Modifier ta déclaration" colors={colors} onClose={onClose}>
+        <div style={{ maxWidth: 520, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
           <BodyMap value={pain} onChange={setPain} />
 
           {hasSelection && (
@@ -604,8 +596,7 @@ function PainReportEditModal({ group, onClose, onSaved }: {
             Enregistrer les modifications
           </button>
         </div>
-      </div>
-    </div>
+    </DetailDialog>
   );
 }
 
@@ -672,17 +663,5 @@ function StatCell({ value, label, color }: { value: number | string; label: stri
       <p style={{ fontSize: 22, fontWeight: 800, color, margin: 0 }}>{value}</p>
       <p style={{ fontSize: 11, color: T.textFaint, margin: '3px 0 0', fontWeight: 600 }}>{label}</p>
     </div>
-  );
-}
-
-// ─── Tag ──────────────────────────────────────────────────────────────────────
-
-function Tag({ text }: { text: string }) {
-  const { theme } = useTheme();
-  const T = paletteFrom(theme.colors);
-  return (
-    <span style={{ fontSize: 11, fontWeight: 600, color: T.textMuted, background: T.cardBg2, border: `1px solid ${T.border}`, borderRadius: 6, padding: '2px 8px' }}>
-      {text}
-    </span>
   );
 }

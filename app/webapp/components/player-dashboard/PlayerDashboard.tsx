@@ -1,13 +1,14 @@
 'use client';
 
 /**
- * Fiche joueur, côté staff : tout sur un écran d'ordinateur. Miroir de
+ * Fiche joueur, staff et espace joueur : tout sur un écran d'ordinateur. Miroir de
  * mobile/components/players/PlayerDashboard.tsx (iPad).
  *
  * Le profil prend la place principale. Chaque brique résume une section de la
- * page et l'ouvre en entier au clic (`onOpen`).
+ * page et l'ouvre en entier au clic (`onOpen`). Les couleurs viennent de
+ * `DashboardThemeContext`. Les briques du staff (suivi, infos) dépendent de `staff`.
  */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
@@ -19,9 +20,9 @@ import { currentCycle, getPlayerPlan, getTeamCycles, type StaffPlan } from '@/li
 import { formatCards, formatPlayTime, type PlayerMatchStat } from '@/lib/services/playerMatchStatsService';
 import type { PlayerTrainingFeedbackRow } from '@/lib/services/trainingFeedbackService';
 import type { PainReportGroup, PlayerEvent } from '@/types';
-import PlayerPerformanceProfile from '../../../components/PlayerPerformanceProfile';
-import { usePlayerTests } from '../../../player/profile/PlayerTestsPanel';
-import { PROFILE_COLORS, SESSION_COLORS, T, ratingColor, type TrainingSessionStatus } from './playerTheme';
+import PlayerPerformanceProfile from '../PlayerPerformanceProfile';
+import { usePlayerTests } from '../../player/profile/PlayerTestsPanel';
+import { DashboardThemeContext, ratingColor, type DashboardTheme, type TrainingSessionStatus } from './playerTheme';
 
 /** Sections de la fiche qu'une brique peut ouvrir. */
 export type DetailKey = 'performance' | 'matches' | 'attendance' | 'feedback' | 'pain' | 'events' | 'tests' | 'infos';
@@ -43,9 +44,11 @@ const EVENT_LABELS: Record<string, string> = {
 // ─── Brique ───────────────────────────────────────────────────────────────────
 
 const TILE = 'group flex w-full min-w-0 flex-1 flex-col gap-1.5 rounded-xl px-3.5 py-3 text-left transition-colors hover:border-[#3B82F6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3B82F6]';
-const TILE_STYLE = { background: T.cardBg, border: `1px solid ${T.border}` };
+const useDashboardTheme = () => useContext(DashboardThemeContext);
+const tileStyle = (T: DashboardTheme['T']) => ({ background: T.cardBg, border: `1px solid ${T.border}` });
 
 function TileHead({ title, hint }: { title: string; hint?: string }) {
+  const { T } = useDashboardTheme();
   return (
     <span className="flex w-full items-center gap-2">
       <span className="truncate text-sm font-semibold" style={{ color: T.text }}>{title}</span>
@@ -55,29 +58,33 @@ function TileHead({ title, hint }: { title: string; hint?: string }) {
   );
 }
 
-function Tile({ title, hint, onClick, className = '', children }: {
+export function Tile({ title, hint, onClick, className = '', children }: {
   title: string;
   hint?: string;
   onClick: () => void;
   className?: string;
   children: ReactNode;
 }) {
+  const { T } = useDashboardTheme();
   return (
-    <button type="button" aria-haspopup="dialog" onClick={onClick} className={`${TILE} ${className}`} style={{ ...TILE_STYLE }}>
+    <button type="button" aria-haspopup="dialog" onClick={onClick} className={`${TILE} ${className}`} style={tileStyle(T)}>
       <TileHead title={title} hint={hint} />
       {children}
     </button>
   );
 }
 
-const Muted = ({ children }: { children: ReactNode }) => (
-  <span className="block max-w-full truncate text-xs" style={{ color: T.textMuted }}>{children}</span>
-);
+export function Muted({ children }: { children: ReactNode }) {
+  const { T } = useDashboardTheme();
+  return <span className="block max-w-full truncate text-xs" style={{ color: T.textMuted }}>{children}</span>;
+}
 
 // ─── Tableau de bord ──────────────────────────────────────────────────────────
 
 export interface PlayerDashboardProps {
   playerId: string;
+  /** Brique du plan de l'espace joueur. Absente : celle du staff. */
+  planTile?: ReactNode;
   /** Équipe dont on lit le plan. Absent : lecture seule, la brique reste un simple lien. */
   planTeamId?: string;
   isGoalkeeper: boolean;
@@ -91,37 +98,39 @@ export interface PlayerDashboardProps {
   /** Du plus ancien au plus récent. */
   feedbackRows: PlayerTrainingFeedbackRow[];
   painReports: PainReportGroup[];
-  events: PlayerEvent[];
-  teamNames: string[];
-  accountLinked: boolean;
+  /** STAFF-ONLY : jamais passé depuis l'espace joueur. */
+  staff?: { events: PlayerEvent[]; teamNames: string[]; accountLinked: boolean };
   onOpen: (key: DetailKey) => void;
 }
 
 export function PlayerDashboard(props: PlayerDashboardProps) {
-  const { onOpen, teamNames, accountLinked } = props;
+  const { onOpen, staff, planTile } = props;
+  const { T } = useDashboardTheme();
   return (
-    // Hauteur de l'écran moins l'en-tête de l'application et le bandeau de la fiche.
-    <div className="flex flex-col gap-2.5 xl:min-h-[calc(100dvh-13.25rem)]">
+    // Hauteur de l'écran moins l'en-tête de l'application, le bandeau de la fiche et ce que la page réserve en bas.
+    <div className="flex flex-col gap-2.5 xl:min-h-[calc(100dvh-var(--dashboard-offset,13.25rem))]">
       <div className="flex flex-col gap-2.5 xl:flex-1 xl:flex-row">
         <ProfileCard {...props} />
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:flex xl:w-60 xl:shrink-0 xl:flex-col">
           <AttendanceTile {...props} />
           <FeedbackTile {...props} />
           <PainTile {...props} />
-          <PlanTile {...props} />
+          {planTile ?? <PlanTile {...props} />}
         </div>
       </div>
       <div className="flex flex-col gap-2.5 xl:flex-row">
         <MatchesTile {...props} />
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 xl:flex-1">
-          <EventsTile {...props} />
+        <div className={staff ? 'grid grid-cols-1 gap-2.5 sm:grid-cols-3 xl:flex-1' : 'flex xl:w-60 xl:shrink-0'}>
+          {staff && <EventsTile events={staff.events} onOpen={onOpen} />}
           <TestsTile {...props} />
-          <Tile title="Infos" onClick={() => onOpen('infos')}>
-            <span className="block max-w-full truncate text-sm" style={{ color: T.text }}>
-              {teamNames.join(', ') || 'Aucune équipe'}
-            </span>
-            <Muted>{accountLinked ? 'Compte lié' : 'Compte non lié'}</Muted>
-          </Tile>
+          {staff && (
+            <Tile title="Infos" onClick={() => onOpen('infos')}>
+              <span className="block max-w-full truncate text-sm" style={{ color: T.text }}>
+                {staff.teamNames.join(', ') || 'Aucune équipe'}
+              </span>
+              <Muted>{staff.accountLinked ? 'Compte lié' : 'Compte non lié'}</Muted>
+            </Tile>
+          )}
         </div>
       </div>
     </div>
@@ -129,6 +138,7 @@ export function PlayerDashboard(props: PlayerDashboardProps) {
 }
 
 function ProfileCard({ profile, profileLoading, isGoalkeeper, onOpen }: PlayerDashboardProps) {
+  const { T, profile: profileColors } = useDashboardTheme();
   const title = (
     <button
       type="button"
@@ -142,12 +152,12 @@ function ProfileCard({ profile, profileLoading, isGoalkeeper, onOpen }: PlayerDa
     </button>
   );
   return (
-    <section className="flex min-w-0 flex-1 flex-col rounded-xl px-3.5 py-3" style={TILE_STYLE}>
+    <section className="flex min-w-0 flex-1 flex-col rounded-xl px-3.5 py-3" style={tileStyle(T)}>
       {!profileLoading && profile && profile.matchCount > 0 ? (
         <PlayerPerformanceProfile
           data={profile}
           isGoalkeeper={isGoalkeeper}
-          colors={PROFILE_COLORS}
+          colors={profileColors}
           dashboard={{ title, onOpen: () => onOpen('performance') }}
         />
       ) : (
@@ -163,6 +173,7 @@ function ProfileCard({ profile, profileLoading, isGoalkeeper, onOpen }: PlayerDa
 }
 
 function AttendanceTile({ attendance: a, sessions, onOpen }: PlayerDashboardProps) {
+  const { T, sessions: colors } = useDashboardTheme();
   return (
     <Tile title="Présence" hint={a.recorded > 0 ? `${a.attended} sur ${a.recorded}` : undefined} onClick={() => onOpen('attendance')}>
       {a.recorded === 0 ? (
@@ -172,7 +183,7 @@ function AttendanceTile({ attendance: a, sessions, onOpen }: PlayerDashboardProp
           <span className="text-xl font-bold leading-none tabular-nums" style={{ color: T.text }}>{a.pct} %</span>
           <span className="flex flex-wrap gap-[3px]" aria-hidden>
             {sessions.slice(-RECENT_SESSIONS).map((s, i) => (
-              <span key={i} className="h-2.5 w-2.5 rounded-[3px]" style={{ background: SESSION_COLORS[s.status] }} />
+              <span key={i} className="h-2.5 w-2.5 rounded-[3px]" style={{ background: colors[s.status] }} />
             ))}
           </span>
         </>
@@ -188,6 +199,7 @@ const FEEDBACK_KEYS = [
 ] as const;
 
 function FeedbackTile({ feedbackRows, onOpen }: PlayerDashboardProps) {
+  const { T } = useDashboardTheme();
   const recent = feedbackRows.slice(-RECENT_FEEDBACK);
   const last = recent[recent.length - 1];
   return (
@@ -218,6 +230,7 @@ function FeedbackTile({ feedbackRows, onOpen }: PlayerDashboardProps) {
 }
 
 function PainTile({ painReports, onOpen }: PlayerDashboardProps) {
+  const { T } = useDashboardTheme();
   const last = painReports[0];
   return (
     <Tile title="Douleurs" hint={last ? shortDate(last.reported_at) : undefined} onClick={() => onOpen('pain')}>
@@ -239,6 +252,7 @@ function PainTile({ painReports, onOpen }: PlayerDashboardProps) {
 }
 
 function PlanTile({ playerId, planTeamId }: PlayerDashboardProps) {
+  const { T } = useDashboardTheme();
   const [plan, setPlan] = useState<StaffPlan | null>(null);
   const [state, setState] = useState<'loading' | 'none' | 'noCycle' | 'ready' | 'error'>('loading');
 
@@ -260,7 +274,7 @@ function PlanTile({ playerId, planTeamId }: PlayerDashboardProps) {
   }, [playerId, planTeamId]);
 
   return (
-    <Link href={`/webapp/manager/squad/${playerId}/plan`} className={TILE} style={{ ...TILE_STYLE }}>
+    <Link href={`/webapp/manager/squad/${playerId}/plan`} className={TILE} style={tileStyle(T)}>
       <TileHead title="Plan individuel" />
       {state === 'ready' && plan ? (
         <>
@@ -279,14 +293,16 @@ function PlanTile({ playerId, planTeamId }: PlayerDashboardProps) {
   );
 }
 
-const resultColor = (m: PlayerMatchStat) => {
+const resultColor = (m: PlayerMatchStat, { T, sessions }: DashboardTheme) => {
   if (m.scoreTeam === null || m.scoreOpponent === null || m.scoreTeam === m.scoreOpponent) return T.textMuted;
-  return m.scoreTeam > m.scoreOpponent ? SESSION_COLORS.present : SESSION_COLORS.absent;
+  return m.scoreTeam > m.scoreOpponent ? sessions.present : sessions.absent;
 };
 const scoreOf = (m: PlayerMatchStat) =>
   m.scoreTeam !== null && m.scoreOpponent !== null ? `${m.scoreTeam}-${m.scoreOpponent}` : '—';
 
 function MatchesTile({ matches, ratingByMatch, onOpen }: PlayerDashboardProps) {
+  const theme = useDashboardTheme();
+  const { T } = theme;
   const recent = Array.isArray(matches) ? matches.slice(0, RECENT_MATCHES).reverse() : [];
   // Un gardien n'a pas de note : pas de barres vides.
   const rated = recent.some((m) => ratingByMatch.has(m.matchId));
@@ -319,7 +335,7 @@ function MatchesTile({ matches, ratingByMatch, onOpen }: PlayerDashboardProps) {
                     </span>
                   </>
                 )}
-                <span className="whitespace-nowrap font-bold" style={{ color: resultColor(m) }}>{scoreOf(m)}</span>
+                <span className="whitespace-nowrap font-bold" style={{ color: resultColor(m, theme) }}>{scoreOf(m)}</span>
                 <span className="whitespace-nowrap" style={{ color: T.textMuted }}>{formatPlayTime(m.timePlayed).replace(' min', '′')}</span>
               </span>
             );
@@ -330,7 +346,8 @@ function MatchesTile({ matches, ratingByMatch, onOpen }: PlayerDashboardProps) {
   );
 }
 
-function EventsTile({ events, onOpen }: PlayerDashboardProps) {
+function EventsTile({ events, onOpen }: { events: PlayerEvent[]; onOpen: PlayerDashboardProps['onOpen'] }) {
+  const { T } = useDashboardTheme();
   return (
     <Tile title="Suivi" hint={events.length > 0 ? String(events.length) : undefined} onClick={() => onOpen('events')}>
       {events.length === 0 ? (
@@ -348,6 +365,7 @@ function EventsTile({ events, onOpen }: PlayerDashboardProps) {
 }
 
 function TestsTile({ playerId, onOpen }: PlayerDashboardProps) {
+  const { T } = useDashboardTheme();
   const { series, loading } = usePlayerTests(playerId, false);
   return (
     <Tile title="Tests" onClick={() => onOpen('tests')}>
@@ -371,6 +389,8 @@ function TestsTile({ playerId, onOpen }: PlayerDashboardProps) {
 
 /** Détail de la brique « Derniers matchs » : une ligne par match. */
 export function MatchTable({ matches, ratingByMatch }: { matches: MatchesState; ratingByMatch: ReadonlyMap<string, number> }) {
+  const theme = useDashboardTheme();
+  const { T } = theme;
   if (!Array.isArray(matches) || matches.length === 0) {
     return (
       <p className="py-12 text-center text-sm" style={{ color: T.textMuted }}>
@@ -397,12 +417,12 @@ export function MatchTable({ matches, ratingByMatch }: { matches: MatchesState; 
               <tr key={m.matchId} style={{ borderTop: `1px solid ${T.border}` }}>
                 <th scope="row" className="py-2 pr-3 text-left font-medium">
                   {m.opponent}
-                  {m.mvp && <span className="ml-2 rounded px-1.5 py-0.5 text-xs font-bold" style={{ background: '#DCFCE7', color: '#166534' }}>MVP</span>}
+                  {m.mvp && <span className="ml-2 rounded px-1.5 py-0.5 text-xs font-bold" style={{ border: `1px solid ${theme.sessions.present}`, color: theme.sessions.present }}>MVP</span>}
                   <span className="block text-xs font-normal" style={{ color: T.textMuted }}>
                     {format(new Date(m.date), 'd MMM yyyy', { locale: fr })}{m.competition ? ` · ${m.competition}` : ''}
                   </span>
                 </th>
-                <td className="whitespace-nowrap px-2 text-right font-bold" style={{ color: resultColor(m) }}>{scoreOf(m)}</td>
+                <td className="whitespace-nowrap px-2 text-right font-bold" style={{ color: resultColor(m, theme) }}>{scoreOf(m)}</td>
                 {rated && (
                   <td className="px-2 text-right font-bold" style={{ color: rating === undefined ? T.textMuted : ratingColor(rating) }}>
                     {rating === undefined ? '—' : decimal(rating)}

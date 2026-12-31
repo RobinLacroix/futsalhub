@@ -66,8 +66,8 @@ function Wedges({ profile: { rows, ranked }, view, c, dashboard = false }: {
       {rows.map((r, i) => {
         const a = midAngle(i, n)
         const cos = Math.cos(a)
-        // La valeur est dans le tableau voisin : le secteur porte le rang.
-        const badge = dashboard && r.percentile !== null ? String(r.percentile) : formatStat(r.value, r.axis.key, view)
+        // Le secteur porte la statistique ; sa longueur et sa couleur disent le rang.
+        const badge = formatStat(r.value, r.axis.key, view).replace(' min', '′')
         const words = dashboard ? r.axis.label.split(' ') : [r.axis.label]
         const gap = dashboard ? 13 : 15
         const lx = CX + (R + gap) * cos
@@ -196,7 +196,7 @@ export default function PlayerPerformanceProfile({ data, isGoalkeeper, colors, d
   data: PerformanceData
   isGoalkeeper: boolean
   colors: ProfileColors
-  /** Version tableau de bord : occupe la hauteur disponible, percentiles sur les secteurs. */
+  /** Version tableau de bord : occupe la hauteur disponible. */
   dashboard?: { title: ReactNode; onOpen: () => void }
 }) {
   const [view, setView] = useState<ProfileView>('total')

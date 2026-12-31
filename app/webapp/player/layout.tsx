@@ -15,7 +15,7 @@ export default function PlayerLayout({ children }: { children: React.ReactNode }
   const pathname = usePathname();
 
   return (
-    <div className="min-h-[calc(100dvh-3.5rem)] md:min-h-screen pb-20 md:pb-0">
+    <div className="min-h-[calc(100dvh-3.5rem)] md:min-h-0 pb-20 md:pb-0">
       {children}
 
       <PainReportButton />

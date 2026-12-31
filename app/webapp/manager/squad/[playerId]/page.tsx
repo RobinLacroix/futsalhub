@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, useEffect, type ReactNode } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { PlayerBackLink } from '../../../components/PlayerLink';
-import { PlayerSwitcher, usePlayerSwitch, type PlayerSwitch } from '../../../components/PlayerSwitcher';
+import { usePlayerSwitch } from '../../../components/PlayerSwitcher';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import {
@@ -42,7 +42,6 @@ import { createPlayerLinkCode } from '@/lib/services/playerConvocationsService';
 import { getPlayerPainReports } from '@/lib/services/painReportsService';
 import { teamsService } from '@/lib/services/teamsService';
 import { INTENSITY_COLORS, INTENSITY_LABELS, zoneLabel } from '@/lib/painMap';
-import { strongFootLabel } from '@/lib/playerVocabulary';
 import type { Player, PlayerEvent, PlayerEventType, PainReportGroup, Team } from '@/types';
 import {
   LineChart,
@@ -59,19 +58,11 @@ import { PlayerTestsPanel } from '../../../player/profile/PlayerTestsPanel';
 import { useTheme } from '../../../contexts/ThemeContext';
 import { getPlayerMatchStats } from '@/lib/services/playerMatchStatsService';
 import { DetailDialog } from '../../../components/DetailDialog';
-import { MatchTable, PlayerDashboard, type DetailKey, type MatchesState } from './PlayerDashboard';
-import { PROFILE_COLORS, SESSION_COLORS, T, ratingColor, type TrainingSessionStatus } from './playerTheme';
+import { MATCH_TYPE_TABS, PlayerBand, PlayerBandMeta, PlayerBandStats, type MatchTypeFilter } from '../../../components/player-dashboard/PlayerBand';
+import { MatchTable, PlayerDashboard, type DetailKey, type MatchesState } from '../../../components/player-dashboard/PlayerDashboard';
+import { PROFILE_COLORS, SESSION_COLORS, T, ratingColor, type TrainingSessionStatus } from '../../../components/player-dashboard/playerTheme';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
-
-function calcAge(birthDate: string): number {
-  const today = new Date();
-  const birth = new Date(birthDate);
-  let age = today.getFullYear() - birth.getFullYear();
-  const m = today.getMonth() - birth.getMonth();
-  if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) age--;
-  return age;
-}
 
 function isGoalkeeper(position?: string): boolean {
   return (position ?? '').toLowerCase().startsWith('gardien');
@@ -89,15 +80,6 @@ function groupByMonth(sessions: CalendarSession[]) {
   return Array.from(map.entries()).map(([month, items]) => ({ month, items }));
 }
 
-type MatchTypeFilter = 'all' | 'Championnat' | 'Coupe' | 'Amical';
-
-const MATCH_TYPE_TABS: { value: MatchTypeFilter; label: string }[] = [
-  { value: 'all',          label: 'Tous' },
-  { value: 'Championnat',  label: 'Championnat' },
-  { value: 'Coupe',        label: 'Coupe' },
-  { value: 'Amical',       label: 'Amical' },
-];
-
 /** Filtre de compétition, gardé dans l'adresse pour suivre d'un joueur à l'autre. */
 function useMatchTypeFilter() {
   const value = useSearchParams().get('competition');
@@ -109,38 +91,6 @@ function useMatchTypeFilter() {
     window.history.replaceState(null, '', url);
   };
   return [filter, setFilter] as const;
-}
-
-/** Bandeau de la fiche. Affiché dès le chargement quand on passe d'un joueur à l'autre. */
-function PlayerBand({ badge, lastName, firstName, playerSwitch, meta, children }: {
-  badge?: ReactNode;
-  lastName: string;
-  firstName: string;
-  playerSwitch: PlayerSwitch | null;
-  /** Ligne sous le nom : poste, âge, pied. */
-  meta?: ReactNode;
-  /** À droite : chiffres clés et filtre. */
-  children?: ReactNode;
-}) {
-  return (
-    <div className="rounded-xl mb-2.5 px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-3 lg:min-h-[88px]" style={{ background: '#1B2F52' }}>
-      <div
-        className="w-14 h-14 shrink-0 rounded-full flex items-center justify-center text-xl font-black border-[3px] text-white"
-        style={{ borderColor: 'rgba(255,255,255,0.35)', background: 'rgba(255,255,255,0.08)' }}
-      >
-        {badge}
-      </div>
-      {playerSwitch && <PlayerSwitcher {...playerSwitch} />}
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-xl font-black text-white tracking-wide leading-tight">
-          {lastName.toUpperCase()}
-          <span className="ml-2 text-base font-medium" style={{ color: 'rgba(255,255,255,0.65)' }}>{firstName}</span>
-        </p>
-        {meta}
-      </div>
-      {children}
-    </div>
-  );
 }
 
 // ─── Main component ─────────────────────────────────────────────────────────
@@ -517,7 +467,6 @@ function PlayerProfile({ playerId }: { playerId: string }) {
   const totalMatches = stats ? stats.victories + stats.draws + stats.defeats : 0;
 
   const ratingByMatch = new Map(ratingSeries.map(r => [r.matchId, r.rating] as const));
-  const winPct = totalMatches > 0 ? Math.round((stats!.victories / totalMatches) * 100) : null;
   const shows = (...keys: DetailKey[]) => detail !== null && keys.includes(detail);
 
   // Sections complètes : seule celle de la brique ouverte est montée, dans le panneau.
@@ -1294,73 +1243,9 @@ function PlayerProfile({ playerId }: { playerId: string }) {
         lastName={player.last_name}
         firstName={player.first_name}
         playerSwitch={playerSwitch}
-        meta={
-          <div className="mt-1 flex flex-wrap items-center gap-2">
-          {/* Position badge */}
-          {(() => {
-            const POSITION_MAP: Record<string, { abbr: string; color: string }> = {
-              Gardien:   { abbr: 'GB',  color: '#d97706' },
-              Ailier:    { abbr: 'AIL', color: '#2563eb' },
-              Meneur:    { abbr: 'MEN', color: '#059669' },
-              Pivot:     { abbr: 'PIV', color: '#ea580c' },
-            };
-            const key = Object.keys(POSITION_MAP).find(k =>
-              (player.position || '').toLowerCase().startsWith(k.toLowerCase())
-            );
-            const pos = key ? POSITION_MAP[key] : { abbr: (player.position || '?').slice(0, 3).toUpperCase(), color: '#64748b' };
-            return (
-              <span
-                className="px-2 py-0.5 rounded-full text-xs font-bold text-white"
-                style={{ background: pos.color }}
-              >
-                {pos.abbr}
-              </span>
-            );
-          })()}
-          <span className="text-sm font-medium" style={{ color: 'rgba(255,255,255,0.7)' }}>
-            {player.birth_date ? `${calcAge(player.birth_date)} ans · ` : ''}{strongFootLabel(player.strong_foot)}
-          </span>
-            {player.status && player.status !== 'Actif' && player.status !== 'active' && (
-              <span className="rounded-full px-2 py-0.5 text-xs font-bold" style={{ border: '1px solid #FBBF24', color: '#FBBF24' }}>
-                {player.status}
-              </span>
-            )}
-          </div>
-        }
+        meta={<PlayerBandMeta player={player} />}
       >
-        <div className="flex flex-col items-start gap-1.5 lg:items-end">
-          <dl className="m-0 flex gap-4">
-            {[
-              { label: 'Matchs', value: stats?.matches_played },
-              { label: 'Buts', value: stats?.goals },
-              { label: 'Passes déc.', value: stats?.assists },
-              { label: 'MVP', value: stats?.mvp_count },
-              { label: 'Victoires', value: winPct === null ? undefined : `${winPct} %` },
-            ].map(kpi => (
-              <div key={kpi.label} className="flex flex-col-reverse text-center">
-                <dt className="text-xs" style={{ color: 'rgba(255,255,255,0.65)' }}>{kpi.label}</dt>
-                <dd className="m-0 text-lg font-bold leading-tight text-white tabular-nums">{kpi.value ?? '—'}</dd>
-              </div>
-            ))}
-          </dl>
-          <div role="group" aria-label="Compétition" className="flex flex-wrap gap-1">
-            {MATCH_TYPE_TABS.map(tab => {
-              const active = matchTypeFilter === tab.value;
-              return (
-                <button
-                  key={tab.value}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setMatchTypeFilter(tab.value)}
-                  className="rounded-full px-3 py-1 text-xs font-semibold transition-colors"
-                  style={{ background: active ? '#2563EB' : 'rgba(255,255,255,0.1)', color: active ? '#fff' : 'rgba(255,255,255,0.75)' }}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        <PlayerBandStats stats={stats} filter={matchTypeFilter} onFilterChange={setMatchTypeFilter} />
       </PlayerBand>
 
       <PlayerDashboard
@@ -1375,9 +1260,11 @@ function PlayerProfile({ playerId }: { playerId: string }) {
         sessions={countedSessions}
         feedbackRows={feedbackHistory}
         painReports={painReports}
-        events={events}
-        teamNames={clubTeams.filter(t => playerTeamIds.includes(t.id)).map(t => t.name)}
-        accountLinked={!!player.user_id}
+        staff={{
+          events,
+          teamNames: clubTeams.filter(t => playerTeamIds.includes(t.id)).map(t => t.name),
+          accountLinked: !!player.user_id,
+        }}
         onOpen={setDetail}
       />
 
