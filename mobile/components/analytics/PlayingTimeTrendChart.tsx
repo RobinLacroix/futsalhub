@@ -40,7 +40,7 @@ export function PlayingTimeTrendChart({
       <Text variant="caption" tone="tertiary" style={s.note}>
         Minutes jouées par match
       </Text>
-      <View style={s.chartWrap}>
+      <View>
         <LineChart
           labels={points.map((p) => p.label)}
           series={[{
@@ -59,6 +59,5 @@ export function PlayingTimeTrendChart({
 }
 
 const useStyles = makeStyles((t) => ({
-  note: { paddingHorizontal: t.space.lg, marginBottom: t.space.sm },
-  chartWrap: { paddingHorizontal: t.space.lg },
+  note: { marginBottom: t.space.sm },
 }));

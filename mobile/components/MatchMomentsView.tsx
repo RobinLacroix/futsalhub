@@ -41,9 +41,11 @@ export type MatchMomentsViewProps = {
   matches: Match[];
   eventsByMatch: Record<string, MatchEvent[]>;
   filteredMatchIds: Set<string>;
+  /** Posé dans une carte qui porte déjà le titre : ni phrase d'introduction, ni cadre. */
+  bare?: boolean;
 };
 
-export function MatchMomentsView({ eventsByMatch, filteredMatchIds }: MatchMomentsViewProps) {
+export function MatchMomentsView({ eventsByMatch, filteredMatchIds, bare = false }: MatchMomentsViewProps) {
   const { theme } = useTheme();
   const c = theme.colors;
 
@@ -79,12 +81,7 @@ export function MatchMomentsView({ eventsByMatch, filteredMatchIds }: MatchMomen
     );
   }
 
-  return (
-    <ScrollView contentContainerStyle={[styles.content, { gap: theme.space.lg }]}>
-      <Text variant="callout" tone="secondary">
-        Momentum sur la sélection : qui domine, minute par minute, pour la catégorie choisie.
-      </Text>
-
+  const tabs = (
       <View style={[styles.tabs, { backgroundColor: c.bg.sunken, borderRadius: theme.radius.md }]}>
         {METRICS.map((m) => {
           const isActive = metric === m.key;
@@ -106,19 +103,28 @@ export function MatchMomentsView({ eventsByMatch, filteredMatchIds }: MatchMomen
           );
         })}
       </View>
+  );
+  const chart = (
+    <MomentumChart
+      events={momentumEvents}
+      maxPointsPerHalf={MAX_POINTS_PER_HALF}
+      decay={active.decay}
+      height={180}
+      usColor={c.chartSeries[0] ?? c.accent.default}
+      opponentColor={c.chartSeries[3] ?? c.negative.default}
+      gridColor={c.chartGrid}
+      textColor={c.text.tertiary}
+    />
+  );
+  if (bare) return <View style={{ gap: theme.space.md }}>{tabs}{chart}</View>;
 
-      <Card variant="flat" padding="sm">
-        <MomentumChart
-          events={momentumEvents}
-          maxPointsPerHalf={MAX_POINTS_PER_HALF}
-          decay={active.decay}
-          height={180}
-          usColor={c.chartSeries[0] ?? c.accent.default}
-          opponentColor={c.chartSeries[3] ?? c.negative.default}
-          gridColor={c.chartGrid}
-          textColor={c.text.tertiary}
-        />
-      </Card>
+  return (
+    <ScrollView contentContainerStyle={[styles.content, { gap: theme.space.lg }]}>
+      <Text variant="callout" tone="secondary">
+        Momentum sur la sélection : qui domine, minute par minute, pour la catégorie choisie.
+      </Text>
+      {tabs}
+      <Card variant="flat" padding="sm">{chart}</Card>
     </ScrollView>
   );
 }

@@ -21,7 +21,7 @@ import { fmPalette } from './players/fmPalette';
 import { Text, Card, Stat, EmptyState, SkeletonStats } from './ui';
 import {
   SectionHeader, RecordPill, FilterRow, LOCATION_FILTERS, COMPETITION_FILTERS,
-} from './AnalyticsView';
+} from './analytics/SectionParts';
 import { MatchMomentsView } from './MatchMomentsView';
 import { GoalsByTypeTrendChart } from './analytics/GoalsByTypeTrendChart';
 import { useIsTablet } from '../hooks/useIsTablet';

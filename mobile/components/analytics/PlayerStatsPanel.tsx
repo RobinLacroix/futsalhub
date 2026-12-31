@@ -45,6 +45,7 @@ import {
   type SortKey,
 } from './playerStats';
 import { PlayerLink } from '../players/PlayerLink';
+import { Segmented } from './dashboardUi';
 
 /** Métriques mises en avant sur la carte téléphone. Les autres passent en pied. */
 const PRIMARY_KEYS = ['goals', 'assist', 'plusMinusGoals'] as const;
@@ -104,17 +105,9 @@ export function PlayerStatsPanel({ rows, emptyDescription }: PlayerStatsPanelPro
           icon="swap-vertical-outline"
           accessibilityHint="Choisir le critère de tri du classement"
         />
-        <View style={{ flex: 1 }} />
-        <Button
-          label={normalized ? 'Par 20 min' : 'Totaux'}
-          onPress={() => {
-            haptics.select();
-            setNormalized((v) => !v);
-          }}
-          variant={normalized ? 'primary' : 'secondary'}
-          size="sm"
-          icon="timer-outline"
-          accessibilityHint="Basculer entre totaux bruts et valeurs ramenées à 20 minutes de jeu"
+        <Segmented
+          label="Valeurs affichées" value={normalized ? 'norm' : 'total'} onChange={(v) => setNormalized(v === 'norm')}
+          options={[{ key: 'total', label: 'Totaux' }, { key: 'norm', label: 'Par 20 min' }]}
         />
       </View>
 
@@ -554,6 +547,7 @@ const styles = StyleSheet.create({
   controls: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
   },
   sortRow: {
     flexDirection: 'row',

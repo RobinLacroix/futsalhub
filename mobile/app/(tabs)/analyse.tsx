@@ -87,7 +87,7 @@ export default function AnalyseScreen() {
       <View style={{ flex: 1 }}>
         <Pane visible={segment === 'seance'}><TeamDashboardView /></Pane>
         <MatchAnalyticsProvider>
-          <Pane visible={segment === 'matchs'}><AnalyticsView /></Pane>
+          <Pane visible={segment === 'matchs'}><AnalyticsView active={segment === 'matchs'} /></Pane>
         </MatchAnalyticsProvider>
       </View>
     </View>
