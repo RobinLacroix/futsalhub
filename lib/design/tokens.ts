@@ -175,6 +175,8 @@ export interface ThemeColors {
   neutralData: string;
   overlay: string;
   chartSeries: readonly string[];
+  /** Types de but empilés : ni vert, ni rouge, ni orange, réservés aux résultats V, N, D. `ink` : le chiffre posé dessus. */
+  goalTypes: Record<'offensive' | 'transition' | 'cpa' | 'superiority' | 'unknown', { fill: string; ink: string }>;
   chartGrid: string;
 }
 
@@ -208,6 +210,13 @@ export const darkColors: ThemeColors = {
   neutralData: '#78859C',
   overlay: 'rgba(4, 6, 10, 0.72)',
   chartSeries: ['#8B7CFF', '#2DD4BF', '#FFB020', '#FF5D5D', '#5AA9FF', '#C084FC'],
+  goalTypes: {
+    offensive: { fill: '#3F6FE8', ink: '#FFFFFF' },
+    transition: { fill: '#2CA9D0', ink: '#0E1116' },
+    cpa: { fill: '#D64C9A', ink: '#0E1116' },
+    superiority: { fill: '#BC8E1A', ink: '#0E1116' },
+    unknown: { fill: '#4A5568', ink: '#FFFFFF' },
+  },
   chartGrid: '#232935',
 };
 
@@ -241,6 +250,13 @@ export const lightColors: ThemeColors = {
   neutralData: '#636D7B',
   overlay: 'rgba(14, 17, 22, 0.42)',
   chartSeries: ['#5B4BD6', '#0F766E', '#B45309', '#C81E1E', '#1D6FD0', '#8B37C9'],
+  goalTypes: {
+    offensive: { fill: '#2B59C3', ink: '#FFFFFF' },
+    transition: { fill: '#1C9BC6', ink: '#0E1116' },
+    cpa: { fill: '#C2327F', ink: '#FFFFFF' },
+    superiority: { fill: '#B98A00', ink: '#0E1116' },
+    unknown: { fill: '#A3ADBB', ink: '#0E1116' },
+  },
   chartGrid: '#E3E8EF',
 };
 

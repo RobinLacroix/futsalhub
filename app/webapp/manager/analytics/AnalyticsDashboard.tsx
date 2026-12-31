@@ -14,10 +14,11 @@ import type { Player } from '@/types';
 import { useTheme } from '../../contexts/ThemeContext';
 import { ZonePitch } from './ShotZonesView';
 import { computeShotZones, type ShotZone } from './shotZones';
+import { EfficiencyFunnel, WinRings } from './TileVisuals';
 import { MIN_COMBO_SEC, comboPicks, type ComboStats } from './combos';
-import { GOAL_TYPES, GOAL_TYPE_LABELS, goalTypeColors } from './goalTypes';
+import { GOAL_TYPES, GOAL_TYPE_LABELS } from './goalTypes';
 import { abbrevName, fmtTime, type PlayerStats } from './playerStats';
-import { conversion, type GoalSplit, type GoalTypeRow, type MatchRow, type Signal, type TeamDashboard, type WinRecord } from './teamDashboard';
+import { type GoalSplit, type GoalTypeRow, type MatchRow, type Signal, type TeamDashboard, type WinRecord } from './teamDashboard';
 
 /** Sections qu'une brique peut ouvrir. */
 export const DETAIL_KEYS = ['matches', 'insights', 'periods', 'types', 'efficiency', 'shots', 'players', 'combos', 'scenarios'] as const;
@@ -47,7 +48,6 @@ export const matchReportHref = (id: string) => `/webapp/tracker/match-report/${i
 export const shortDate = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
 export const signed = (v: number) => (v > 0 ? `+${v}` : String(v).replace('-', '−'));
 const decimal = (v: number) => v.toFixed(1).replace('.', ',');
-const percent = (v: number | null) => (v === null ? '—' : `${v} %`);
 
 const KEY_PLAYERS = 5;
 const MAX_SIGNALS = 4;
@@ -187,12 +187,14 @@ function SeasonTile({ data, onOpen }: AnalyticsDashboardProps) {
 
 const SPLIT_KEYS = [...GOAL_TYPES, 'unknown'] as const;
 
-function useSplit(): { key: keyof GoalSplit; label: string; color: string }[] {
+function useSplit(): { key: keyof GoalSplit; label: string; color: string; ink: string }[] {
   const c = useTheme().theme.colors;
-  const colors = goalTypeColors(c);
-  return SPLIT_KEYS.map((key) => (key === 'unknown'
-    ? { key, label: 'Non renseigné', color: c.neutralData }
-    : { key, label: GOAL_TYPE_LABELS[key], color: colors[key] }));
+  return SPLIT_KEYS.map((key) => ({
+    key,
+    label: key === 'unknown' ? 'Non renseigné' : GOAL_TYPE_LABELS[key],
+    color: c.goalTypes[key].fill,
+    ink: c.goalTypes[key].ink,
+  }));
 }
 
 export function GoalTypesLegend({ matches, className }: { matches: MatchRow[]; className: string }) {
@@ -223,8 +225,8 @@ export function SeasonChart({ matches, threshold, detailed = false }: { matches:
   const bar = 'relative flex w-full max-w-7 gap-px';
   const count = 'absolute inset-x-0 text-center text-xs font-semibold leading-none tabular-nums';
 
-  const segments = (goals: GoalSplit) => split.filter(({ key }) => goals[key] > 0).map(({ key, color }) => (
-    <span key={key} className="flex min-h-0 w-full items-center justify-center text-[11px] font-semibold leading-none tabular-nums" style={{ flex: `${goals[key]} 1 0`, background: color, color: c.bg.surface }}>
+  const segments = (goals: GoalSplit) => split.filter(({ key }) => goals[key] > 0).map(({ key, color, ink }) => (
+    <span key={key} className="flex min-h-0 w-full items-center justify-center text-[11px] font-semibold leading-none tabular-nums" style={{ flex: `${goals[key]} 1 0`, background: color, color: ink }}>
       {detailed && goals[key]}
     </span>
   ));
@@ -394,33 +396,12 @@ function TypesTile({ goalsByType, onOpen }: AnalyticsDashboardProps) {
 }
 
 function EfficiencyTile({ data, onOpen }: AnalyticsDashboardProps) {
-  const c = useTheme().theme.colors;
-  const e = data.efficiency;
-  const perMatch = (v: number) => decimal(v / Math.max(1, data.trackedCount));
-  const ourRate = conversion(e.goals, e.shotsOnTarget);
-  const theirRate = conversion(e.opponentGoals, e.opponentShotsOnTarget);
-  // Libellé, nous, adversaire, écart : le meilleur des deux ressort en gras.
-  const rows: [string, string, string, number][] = [
-    ['Tirs', perMatch(e.shots), perMatch(e.opponentShots), e.shots - e.opponentShots],
-    ['Tirs cadrés', perMatch(e.shotsOnTarget), perMatch(e.opponentShotsOnTarget), e.shotsOnTarget - e.opponentShotsOnTarget],
-    ['Cadrés convertis', percent(ourRate), percent(theirRate), (ourRate ?? 0) - (theirRate ?? 0)],
-    ['Récupérations', perMatch(e.recoveries), '—', 0],
-    ['Pertes de balle', perMatch(e.ballLosses), '—', 0],
-  ];
+  const { us, them } = useSides();
   return (
-    <Tile title="Efficacité" hint="par match suivi" detail="efficiency" onOpen={onOpen}>
-      {data.trackedCount === 0 ? <Muted>Aucun match suivi en direct</Muted> : (
-        <span className="grid w-full flex-1 grid-cols-[1fr_auto_auto] content-evenly gap-x-3 whitespace-nowrap text-sm tabular-nums">
-          <Muted>{' '}</Muted><Muted className="text-right">Nous</Muted><Muted className="text-right">Adv.</Muted>
-          {rows.map(([label, ours, theirs, edge]) => (
-            <span key={label} className="contents">
-              <span>{label}</span>
-              <span className={`text-right ${edge < 0 ? '' : 'font-bold'}`}>{ours}</span>
-              <span className={`text-right ${edge < 0 ? 'font-bold' : ''}`} style={{ color: theirs === '—' ? c.text.tertiary : undefined }}>{theirs}</span>
-            </span>
-          ))}
-        </span>
-      )}
+    <Tile title="Efficacité" hint="par match" detail="efficiency" onOpen={onOpen}>
+      {data.trackedCount === 0
+        ? <Muted>Aucun match suivi en direct</Muted>
+        : <EfficiencyFunnel efficiency={data.efficiency} matchCount={data.trackedCount} us={us} them={them} />}
     </Tile>
   );
 }
@@ -537,32 +518,22 @@ function ShotZonesTile({ events, onOpen }: AnalyticsDashboardProps) {
   );
 }
 
-export const SCENARIOS: { label: string; pick: (s: TeamDashboard['scenarios']) => WinRecord }[] = [
+/** Situations de match. `ring` : celles que la brique montre, le premier but reste dans la section. */
+export const SCENARIOS: { label: string; ring?: string; pick: (s: TeamDashboard['scenarios']) => WinRecord }[] = [
   { label: '1er but pour nous', pick: (s) => s.first.us },
   { label: '1er but adverse', pick: (s) => s.first.them },
-  { label: 'Devant à la pause', pick: (s) => s.halfTime.lead },
-  { label: 'À égalité à la pause', pick: (s) => s.halfTime.tie },
-  { label: 'Menés à la pause', pick: (s) => s.halfTime.trail },
+  { label: 'Devant à la pause', ring: 'Devant', pick: (s) => s.halfTime.lead },
+  { label: 'À égalité à la pause', ring: 'À égalité', pick: (s) => s.halfTime.tie },
+  { label: 'Menés à la pause', ring: 'Menés', pick: (s) => s.halfTime.trail },
 ];
 
 function ScenariosTile({ data, onOpen }: AnalyticsDashboardProps) {
-  const c = useTheme().theme.colors;
   const { scenarios } = data;
   return (
-    <Tile title="Scénario" hint={scenarios.known > 0 ? `${scenarios.known} matchs` : undefined} detail="scenarios" onOpen={onOpen}>
-      {scenarios.known === 0 ? <Muted>Aucun match dont tous les buts sont suivis</Muted> : (
-        <span className="flex w-full flex-1 flex-col justify-evenly text-sm tabular-nums">
-          {SCENARIOS.map(({ label, pick }) => {
-            const r = pick(scenarios);
-            return (
-              <span key={label} className="flex justify-between gap-2" style={{ color: r.total === 0 ? c.text.tertiary : undefined }}>
-                <span className="truncate">{label}</span>
-                <span className="shrink-0 font-bold">{r.total === 0 ? '—' : `${r.wins} V sur ${r.total}`}</span>
-              </span>
-            );
-          })}
-        </span>
-      )}
+    <Tile title="Scénario" hint="victoires / matchs" detail="scenarios" onOpen={onOpen}>
+      {scenarios.known === 0
+        ? <Muted>Aucun match dont tous les buts sont suivis</Muted>
+        : <WinRings title="À la pause" rings={SCENARIOS.flatMap(({ ring, pick }) => (ring ? [{ label: ring, record: pick(scenarios) }] : []))} />}
     </Tile>
   );
 }

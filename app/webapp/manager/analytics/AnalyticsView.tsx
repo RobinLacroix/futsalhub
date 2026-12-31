@@ -1,7 +1,7 @@
 /**
  * AnalyticsView — analyse des matchs : un tableau de bord sur un écran
  * (AnalyticsDashboard), dont chaque brique ouvre sa section complète à la même
- * place (DetailShell), sous le même bandeau de filtres. Mobile garde pour l'instant ses onglets (mobile/components/AnalyticsView.tsx),
+ * place (DetailShell), sous le même bandeau de filtres. Miroir de mobile/components/AnalyticsView.tsx,
  * avec les mêmes calculs de fond (statistiques joueurs, associations, buts par type).
  */
 'use client';

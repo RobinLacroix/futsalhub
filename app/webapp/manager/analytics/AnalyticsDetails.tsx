@@ -207,6 +207,7 @@ export function EfficiencyDetail({ data, playerById }: { data: TeamDashboard; pl
   const e = data.efficiency;
   const ours = conversion(e.goals, e.shotsOnTarget);
   const theirs = conversion(e.opponentGoals, e.opponentShotsOnTarget);
+  const perMatch = (v: number) => (v / Math.max(1, data.trackedCount)).toFixed(1).replace('.', ',');
   const perGoal = (shots: number, goals: number) => (goals > 0 ? (shots / goals).toFixed(1).replace('.', ',') : '—');
   const better = ours !== null && theirs !== null && ours !== theirs ? (ours > theirs ? 'good' : 'bad') : undefined;
   return (
@@ -217,6 +218,7 @@ export function EfficiencyDetail({ data, playerById }: { data: TeamDashboard; pl
           { label: 'Ceux de l’adversaire', value: pct(theirs), sub: `${e.opponentGoals} buts sur ${e.opponentShotsOnTarget} cadrés` },
           { label: 'Tirs pour marquer un but', value: perGoal(e.shots, e.goals), sub: `${perGoal(e.opponentShots, e.opponentGoals)} pour l’adversaire` },
           { label: 'Tirs cadrés arrêtés', value: theirs === null ? '—' : `${100 - theirs} %`, sub: 'tous gardiens' },
+          { label: 'Récupérations par match', value: perMatch(e.recoveries), sub: `${perMatch(e.ballLosses)} pertes de balle` },
         ]} />
       )}
       <GoalkeepersTable rows={data.goalkeepers} playerById={playerById} />

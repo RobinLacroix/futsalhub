@@ -11,12 +11,8 @@ export const GOAL_TYPE_LABELS: Record<GoalType, string> = {
   superiority: 'Supériorité',
 };
 
-/** Teintes éloignées entre elles : les segments empilés se touchent. */
+/** Couleur de chaque type (tokens `goalTypes`). */
 export function goalTypeColors(c: ThemeColors): Record<GoalType, string> {
-  return {
-    offensive: c.chartSeries[4],
-    transition: c.chartSeries[2],
-    cpa: c.chartSeries[1],
-    superiority: c.chartSeries[5],
-  };
+  const t = c.goalTypes;
+  return { offensive: t.offensive.fill, transition: t.transition.fill, cpa: t.cpa.fill, superiority: t.superiority.fill };
 }

@@ -283,3 +283,9 @@ export function buildSignals(d: TeamDashboard, goalsByType: GoalTypeRow[]): Sign
 
   return [...alerts, ...strengths];
 }
+
+/** Lecture d'un bilan : gagné trois fois sur cinq ou plus, moins de deux sur cinq, ou entre les deux. */
+export const winTone = (r: WinRecord): 'good' | 'mid' | 'bad' => {
+  const rate = r.total > 0 ? r.wins / r.total : 0;
+  return rate >= 0.6 ? 'good' : rate < 0.4 ? 'bad' : 'mid';
+};
