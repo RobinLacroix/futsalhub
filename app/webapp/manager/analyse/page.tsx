@@ -43,7 +43,7 @@ export default function AnalysePage() {
           borderRadius: theme.radius.md,
           backgroundColor: c.bg.sunken,
           border: `1px solid ${c.border.subtle}`,
-          marginBottom: theme.space.lg,
+          marginBottom: theme.space.sm,
           maxWidth: 420,
         }}
       >
@@ -59,7 +59,7 @@ export default function AnalysePage() {
               onClick={() => setSegment(seg.key)}
               style={{
                 flex: 1,
-                padding: `${theme.space.sm}px 0`,
+                padding: `${theme.space.xs}px 0`,
                 borderRadius: theme.radius.sm,
                 border: `1px solid ${active ? c.accent.border : 'transparent'}`,
                 backgroundColor: active ? c.accent.subtle : 'transparent',

@@ -100,6 +100,8 @@ export function buildPlayerStats({
         yellow_cards: 0,
         red_cards: 0,
         plusMinusGoals: 0,
+        goalsFor: 0,
+        goalsAgainst: 0,
         plusMinusShots: 0,
         totalTimeSeconds: 0,
         avgRating: null,
@@ -149,8 +151,8 @@ export function buildPlayerStats({
         ev.players_on_field.forEach((pid) => {
           const cur = ensure(pid);
           switch (ev.event_type) {
-            case 'goal':                       cur.plusMinusGoals++; break;
-            case 'opponent_goal':              cur.plusMinusGoals--; break;
+            case 'goal':                       cur.goalsFor++; cur.plusMinusGoals++; break;
+            case 'opponent_goal':              cur.goalsAgainst++; cur.plusMinusGoals--; break;
             case 'shot':
             case 'shot_on_target':             cur.plusMinusShots++; break;
             case 'opponent_shot':

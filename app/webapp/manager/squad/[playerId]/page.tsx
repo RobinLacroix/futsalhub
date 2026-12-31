@@ -58,7 +58,8 @@ import PlayerPerformanceProfile from '../../../components/PlayerPerformanceProfi
 import { PlayerTestsPanel } from '../../../player/profile/PlayerTestsPanel';
 import { useTheme } from '../../../contexts/ThemeContext';
 import { getPlayerMatchStats } from '@/lib/services/playerMatchStatsService';
-import { DetailDialog, MatchTable, PlayerDashboard, type DetailKey, type MatchesState } from './PlayerDashboard';
+import { DetailDialog } from '../../../components/DetailDialog';
+import { MatchTable, PlayerDashboard, type DetailKey, type MatchesState } from './PlayerDashboard';
 import { PROFILE_COLORS, SESSION_COLORS, T, ratingColor, type TrainingSessionStatus } from './playerTheme';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -1381,7 +1382,11 @@ function PlayerProfile({ playerId }: { playerId: string }) {
       />
 
       {detail && (
-        <DetailDialog title={`${player.first_name} ${player.last_name}`} onClose={() => setDetail(null)}>
+        <DetailDialog
+          title={`${player.first_name} ${player.last_name}`}
+          colors={{ bg: T.pageBg, header: T.cardBg, border: T.border, text: T.text }}
+          onClose={() => setDetail(null)}
+        >
           {sections}
         </DetailDialog>
       )}

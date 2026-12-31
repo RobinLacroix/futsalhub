@@ -373,6 +373,9 @@ export interface MatchEvent {
   player_id?: string | null;
   players_on_field?: string[];
   event_location?: string;
+  /** Position de 0 à 1, convention dans lib/shotLocation.ts. */
+  location_x?: number | null;
+  location_y?: number | null;
   goal_type?: GoalType | null;
   team_id?: string; // Le club est hérité via match_id -> matches.team_id -> teams.club_id
   created_at?: string;

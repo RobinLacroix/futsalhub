@@ -12,11 +12,12 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { dataColor, deltaColor } from '@/lib/design/tokens';
 import { useIsTablet } from '../../hooks/useIsTablet';
 import { Text, Card, Button, Badge, Sheet, EmptyState } from './ui';
-import { ArrowUpDown, Timer, ArrowUp, ArrowDown, Minus, BarChart3 } from 'lucide-react';
+import { ArrowUpDown, ArrowUp, ArrowDown, Minus, BarChart3 } from 'lucide-react';
 import {
   METRICS, SORT_OPTIONS, computeBenchmarks, density, deltaToMean, fmtMetric, fmtTime,
   normalizedMetric, rawMetric, sortRows, type MetricDef, type PlayerStats, type SortKey,
 } from './playerStats';
+import { Segmented } from './DetailShell';
 import { PlayerLink } from '../../components/PlayerLink';
 
 const PRIMARY_KEYS = ['goals', 'assist', 'plusMinusGoals'] as const;
@@ -41,14 +42,23 @@ export function PlayerStatsPanel({ rows, emptyDescription }: PlayerStatsPanelPro
     return <EmptyState icon={BarChart3} title="Aucune statistique" description={emptyDescription ?? 'Aucun match enregistré avec le Tracker.'} compact />;
   }
 
+  const sortBy = (key: SortKey) => {
+    if (key === sortKey) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else { setSortKey(key); setSortDir(key === 'playerName' ? 'asc' : 'desc'); }
+  };
+
   const sortLabel = SORT_OPTIONS.find((o) => o.key === sortKey)?.label ?? 'Trier';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: theme.space.md }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: theme.space.sm }}>
-        <Button label={`${sortLabel} ${sortDir === 'desc' ? '↓' : '↑'}`} onPress={() => setSortSheet(true)} variant="secondary" size="sm" icon={ArrowUpDown} />
+        {/* Le tableau se trie par ses en-têtes ; les cartes n'en ont pas. */}
+        {!isTablet && <Button label={`${sortLabel} ${sortDir === 'desc' ? '↓' : '↑'}`} onPress={() => setSortSheet(true)} variant="secondary" size="sm" icon={ArrowUpDown} />}
         <div style={{ flex: 1 }} />
-        <Button label={normalized ? 'Par 20 min' : 'Totaux'} onPress={() => setNormalized((v) => !v)} variant={normalized ? 'primary' : 'secondary'} size="sm" icon={Timer} />
+        <Segmented
+          label="Valeurs affichées" value={normalized ? 'per20' : 'total'} onChange={(v) => setNormalized(v === 'per20')}
+          options={[{ key: 'total', label: 'Totaux' }, { key: 'per20', label: 'Par 20 min' }]}
+        />
       </div>
 
       {normalized && (
@@ -58,7 +68,7 @@ export function PlayerStatsPanel({ rows, emptyDescription }: PlayerStatsPanelPro
       )}
 
       {isTablet ? (
-        <StatsTableTablet rows={sorted} normalized={normalized} benchmarks={benchmarks} />
+        <StatsTableTablet rows={sorted} normalized={normalized} benchmarks={benchmarks} sortKey={sortKey} sortDir={sortDir} onSort={sortBy} />
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: theme.space.md }}>
           {sorted.map((row, i) => (
@@ -75,11 +85,7 @@ export function PlayerStatsPanel({ rows, emptyDescription }: PlayerStatsPanelPro
               key={opt.key}
               variant={active ? 'accent' : 'flat'}
               padding="sm"
-              onPress={() => {
-                if (active) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
-                else { setSortKey(opt.key); setSortDir(opt.key === 'playerName' ? 'asc' : 'desc'); }
-                setSortSheet(false);
-              }}
+              onPress={() => { sortBy(opt.key); setSortSheet(false); }}
               style={{ display: 'flex', flexDirection: 'row', alignItems: 'center' }}
             >
               <Text variant="body" tone={active ? 'accent' : 'primary'} style={{ flex: 1 } as React.CSSProperties}>{opt.label}</Text>
@@ -186,29 +192,42 @@ function MetricCell({
 
 // ─── Tableau (seuil tablette et au-delà) ───────────────────────────────────────
 
-const NAME_COL_WIDTH = 190;
-const METRIC_COL_WIDTH = 74;
+const NAME_COL_WIDTH = 180;
+const METRIC_COL_WIDTH = 56;
 
 function StatsTableTablet({
-  rows, normalized, benchmarks,
+  rows, normalized, benchmarks, sortKey, sortDir, onSort,
 }: {
   rows: PlayerStats[]; normalized: boolean; benchmarks: ReturnType<typeof computeBenchmarks>;
+  sortKey: SortKey; sortDir: 'asc' | 'desc'; onSort: (key: SortKey) => void;
 }) {
   const { theme } = useTheme();
   const c = theme.colors;
 
-  const headerCell = (label: string, width: number, align: 'left' | 'center' = 'center') => (
-    <div key={label} style={{ width, padding: `0 ${theme.space.sm}px` }}>
-      <Text variant="tableHeader" tone="tertiary" numberOfLines={1} style={{ textAlign: align } as React.CSSProperties}>{label}</Text>
-    </div>
-  );
+  const headerCell = (key: SortKey, label: string, long: string, width: number, align: 'left' | 'center' = 'center') => {
+    const active = key === sortKey;
+    const direction = sortDir === 'asc' ? 'croissant' : 'décroissant';
+    return (
+      <button
+        key={key}
+        type="button"
+        onClick={() => onSort(key)}
+        title={`Trier par ${long.toLowerCase()}`}
+        aria-label={active ? `${long}, tri ${direction}` : `Trier par ${long.toLowerCase()}`}
+        className="flex h-full items-center whitespace-nowrap hover:underline"
+        style={{ flex: align === 'left' ? undefined : `1 0 ${width}px`, width, padding: `0 ${align === 'left' ? theme.space.sm : 0}px`, justifyContent: align === 'left' ? 'flex-start' : 'center' }}
+      >
+        <Text variant="tableHeader" tone={active ? 'accent' : 'tertiary'}>{label}{active ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ''}</Text>
+      </button>
+    );
+  };
 
   return (
     <Card variant="flat" padding="none">
       <div style={{ display: 'flex', flexDirection: 'row' }}>
         <div style={{ width: NAME_COL_WIDTH, flexShrink: 0, borderRight: `1px solid ${c.border.subtle}` }}>
           <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', height: 40, borderBottom: `1px solid ${c.border.subtle}`, backgroundColor: c.bg.sunken }}>
-            {headerCell('Joueur', NAME_COL_WIDTH, 'left')}
+            {headerCell('playerName', 'Joueur', 'Nom', NAME_COL_WIDTH, 'left')}
           </div>
           {rows.map((row, i) => (
             <div key={row.playerId} style={{
@@ -223,12 +242,12 @@ function StatsTableTablet({
         </div>
 
         <div style={{ overflowX: 'auto', flex: 1 }}>
-          <div style={{ width: 'max-content' }}>
+          <div style={{ width: '100%', minWidth: 'max-content' }}>
             <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', height: 40, borderBottom: `1px solid ${c.border.subtle}`, backgroundColor: c.bg.sunken }}>
-              {headerCell('M', 48)}
-              {headerCell('Temps', 74)}
-              {METRICS.map((def) => headerCell(def.short, METRIC_COL_WIDTH))}
-              {headerCell('Note', METRIC_COL_WIDTH)}
+              {headerCell('matchesPlayed', 'M', 'Matchs joués', 48)}
+              {headerCell('totalTimeSeconds', 'Temps', 'Temps de jeu', 74)}
+              {METRICS.map((def) => headerCell(def.key, def.short, def.long, METRIC_COL_WIDTH))}
+              {headerCell('avgRating', 'Note', 'Note', METRIC_COL_WIDTH)}
             </div>
 
             {rows.map((row, i) => (
@@ -237,10 +256,10 @@ function StatsTableTablet({
                 borderBottom: `1px solid ${c.border.subtle}`,
                 backgroundColor: i % 2 === 1 ? c.bg.stripe : 'transparent',
               }}>
-                <div style={{ width: 48, display: 'flex', justifyContent: 'center' }}>
+                <div style={{ flex: '1 0 48px', width: 48, display: 'flex', justifyContent: 'center' }}>
                   <Text variant="tableCell" tone="secondary" numeric>{row.matchesPlayed}</Text>
                 </div>
-                <div style={{ width: 74, display: 'flex', justifyContent: 'center' }}>
+                <div style={{ flex: '1 0 74px', width: 74, display: 'flex', justifyContent: 'center' }}>
                   <Text variant="tableCell" tone="secondary" numeric>{fmtTime(row.totalTimeSeconds)}</Text>
                 </div>
                 {METRICS.map((def) => {
@@ -249,12 +268,12 @@ function StatsTableTablet({
                   const bench = benchmarks[def.key];
                   const color = value == null ? undefined : dataColor(theme, def.higherIsBetter ? value : -value, def.higherIsBetter ? bench.mean : -bench.mean, Math.max(1, bench.max - bench.min));
                   return (
-                    <div key={def.key} style={{ width: METRIC_COL_WIDTH, display: 'flex', justifyContent: 'center' }}>
+                    <div key={def.key} style={{ flex: `1 0 ${METRIC_COL_WIDTH}px`, width: METRIC_COL_WIDTH, display: 'flex', justifyContent: 'center' }}>
                       <Text variant="tableCell" numeric color={color}>{fmtMetric(value, useNorm, def.key)}</Text>
                     </div>
                   );
                 })}
-                <div style={{ width: METRIC_COL_WIDTH, display: 'flex', justifyContent: 'center' }}>
+                <div style={{ flex: `1 0 ${METRIC_COL_WIDTH}px`, width: METRIC_COL_WIDTH, display: 'flex', justifyContent: 'center' }}>
                   <Text variant="tableCell" numeric color={row.avgRating == null ? undefined : dataColor(theme, row.avgRating, 5, 3)}>
                     {row.avgRating != null ? row.avgRating.toFixed(1) : '—'}
                   </Text>

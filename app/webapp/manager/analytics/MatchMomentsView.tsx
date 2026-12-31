@@ -41,9 +41,11 @@ export type MatchMomentsViewProps = {
   matches: Match[];
   eventsByMatch: Record<string, MatchEvent[]>;
   filteredMatchIds: Set<string>;
+  /** Déjà posé dans un cadre titré : ni phrase d'introduction, ni carte. */
+  bare?: boolean;
 };
 
-export function MatchMomentsView({ eventsByMatch, filteredMatchIds }: MatchMomentsViewProps) {
+export function MatchMomentsView({ eventsByMatch, filteredMatchIds, bare = false }: MatchMomentsViewProps) {
   const { theme } = useTheme();
   const c = theme.colors;
 
@@ -68,10 +70,12 @@ export function MatchMomentsView({ eventsByMatch, filteredMatchIds }: MatchMomen
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: theme.space.lg, paddingBottom: 24 }}>
-      <Text variant="callout" tone="secondary">
-        Momentum sur la sélection : qui domine, minute par minute, pour la catégorie choisie.
-      </Text>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: theme.space.lg, paddingBottom: bare ? 0 : 24 }}>
+      {!bare && (
+        <Text variant="callout" tone="secondary">
+          Momentum sur la sélection : qui domine, minute par minute, pour la catégorie choisie.
+        </Text>
+      )}
 
       <div role="tablist" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, padding: 3, borderRadius: theme.radius.md, backgroundColor: c.bg.sunken }}>
         {METRICS.map((m) => {
@@ -84,7 +88,7 @@ export function MatchMomentsView({ eventsByMatch, filteredMatchIds }: MatchMomen
               aria-selected={isActive}
               onClick={() => setMetric(m.key)}
               style={{
-                flex: '1 1 47%',
+                flex: '1 1 70px',
                 minHeight: 36,
                 borderRadius: theme.radius.sm,
                 border: `1px solid ${isActive ? c.border.subtle : 'transparent'}`,
@@ -98,7 +102,7 @@ export function MatchMomentsView({ eventsByMatch, filteredMatchIds }: MatchMomen
         })}
       </div>
 
-      <Card variant="flat" padding="sm">
+      <Card variant="flat" padding={bare ? 'none' : 'sm'} style={bare ? { border: 'none' } : undefined}>
         <MatchMomentumChart
           events={momentumEvents}
           maxPointsPerHalf={MAX_POINTS_PER_HALF}

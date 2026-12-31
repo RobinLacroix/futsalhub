@@ -5,29 +5,10 @@
 'use client';
 
 import { useTheme } from '../../contexts/ThemeContext';
-import type { ThemeColors } from '@/lib/design/tokens';
 import { Text, EmptyState } from './ui';
 import { TrendingUp } from 'lucide-react';
-import type { Match, MatchEvent } from '@/types';
-
-type GoalType = 'offensive' | 'transition' | 'cpa' | 'superiority';
-const TYPES: readonly GoalType[] = ['offensive', 'transition', 'cpa', 'superiority'];
-
-const TYPE_LABELS: Record<GoalType, string> = {
-  offensive: 'Phase off.',
-  transition: 'Transition',
-  cpa: 'CPA',
-  superiority: 'Supériorité',
-};
-
-function typeColors(c: ThemeColors): Record<GoalType, string> {
-  return {
-    offensive: c.chartSeries[0] ?? c.accent.default,
-    transition: c.chartSeries[5] ?? c.accent.default,
-    cpa: c.chartSeries[2] ?? c.warning.default,
-    superiority: c.chartSeries[1] ?? c.positive.default,
-  };
-}
+import type { GoalType, Match, MatchEvent } from '@/types';
+import { GOAL_TYPES as TYPES, GOAL_TYPE_LABELS as TYPE_LABELS, goalTypeColors } from './goalTypes';
 
 type MatchBreakdown = {
   matchId: string;
@@ -82,7 +63,7 @@ export function GoalsByTypeTrendChart({
 }) {
   const { theme } = useTheme();
   const c = theme.colors;
-  const TYPE_COLORS = typeColors(c);
+  const TYPE_COLORS = goalTypeColors(c);
 
   const data = buildBreakdown(matches, eventsByMatch, filteredMatchIds);
 

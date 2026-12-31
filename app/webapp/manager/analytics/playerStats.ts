@@ -16,6 +16,9 @@ export type PlayerStats = {
   yellow_cards: number;
   red_cards: number;
   plusMinusGoals: number;
+  /** Buts marqués et encaissés par l'équipe, joueur sur le terrain : le détail du +/-. */
+  goalsFor: number;
+  goalsAgainst: number;
   plusMinusShots: number;
   totalTimeSeconds: number;
   avgRating: number | null;
@@ -25,6 +28,8 @@ export type MetricKey =
   | 'goals'
   | 'assist'
   | 'plusMinusGoals'
+  | 'goalsFor'
+  | 'goalsAgainst'
   | 'plusMinusShots'
   | 'shot_on_target'
   | 'totalShots'
@@ -44,6 +49,8 @@ export const METRICS: readonly MetricDef[] = [
   { key: 'goals',          short: 'B',    long: 'Buts',            higherIsBetter: true,  normalizable: true },
   { key: 'assist',         short: 'PD',   long: 'Passes déc.',     higherIsBetter: true,  normalizable: true },
   { key: 'plusMinusGoals', short: '+/-',  long: '+/- buts',        higherIsBetter: true,  normalizable: true },
+  { key: 'goalsFor',       short: 'B+',   long: 'Buts pour',       higherIsBetter: true,  normalizable: true },
+  { key: 'goalsAgainst',   short: 'B-',   long: 'Buts contre',     higherIsBetter: false, normalizable: true },
   { key: 'plusMinusShots', short: '+/-T', long: '+/- tirs',        higherIsBetter: true,  normalizable: true },
   { key: 'shot_on_target', short: 'TC',   long: 'Tirs cadrés',     higherIsBetter: true,  normalizable: true },
   { key: 'totalShots',     short: 'TT',   long: 'Tirs totaux',     higherIsBetter: true,  normalizable: true },
@@ -153,9 +160,14 @@ export const SORT_OPTIONS: readonly SortOption[] = [
   { key: 'goals',            label: 'Buts' },
   { key: 'assist',           label: 'Passes décisives' },
   { key: 'plusMinusGoals',   label: '+/- buts' },
+  { key: 'goalsFor',         label: 'Buts pour' },
+  { key: 'goalsAgainst',     label: 'Buts contre' },
   { key: 'plusMinusShots',   label: '+/- tirs' },
+  { key: 'shot_on_target',   label: 'Tirs cadrés' },
+  { key: 'totalShots',       label: 'Tirs totaux' },
   { key: 'recovery',         label: 'Récupérations' },
   { key: 'ball_loss',        label: 'Pertes de balle' },
+  { key: 'cards',            label: 'Cartons' },
   { key: 'totalTimeSeconds', label: 'Temps de jeu' },
   { key: 'matchesPlayed',    label: 'Matchs joués' },
   { key: 'playerName',       label: 'Nom' },
