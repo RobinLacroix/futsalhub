@@ -42,7 +42,7 @@ function HeaderActions() {
  * barre d'actions de `squad/index` prennent le relais) ; un écran empilé le
  * garde, c'est lui qui porte le titre et le retour.
  *
- * `season-planning` reste l'exception : il dessine son propre bandeau complet,
+ * La fiche joueur n'a pas de header : son bandeau porte le retour et « Modifier ». `season-planning` aussi : il dessine son propre bandeau complet,
  * sur téléphone comme sur tablette.
  */
 export default function SquadLayout() {
@@ -76,7 +76,7 @@ export default function SquadLayout() {
       />
       <Stack.Screen name="new-player" options={{ title: 'Nouveau joueur' }} />
       <Stack.Screen name="import-players" options={{ title: 'Importer un effectif' }} />
-      <Stack.Screen name="[playerId]" options={{ title: 'Joueur' }} />
+      <Stack.Screen name="[playerId]" options={{ title: 'Joueur', headerShown: false }} />
       <Stack.Screen name="cycle" options={{ title: 'Cycle en cours' }} />
       <Stack.Screen name="plan" options={{ title: 'Plan du joueur' }} />
       <Stack.Screen name="season-planning" options={{ headerShown: false }} />

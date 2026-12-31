@@ -9,10 +9,10 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTheme } from '../../contexts/ThemeContext';
 import { haptics } from '../../lib/design/haptics';
 import { Text } from '../ui';
-import { DETAIL_KEYS, DETAIL_NAV_LABELS, type DetailKey, type LayoutSize } from './dashboardUi';
+import { DETAIL_NAV_LABELS, type DetailKey, type LayoutSize } from './dashboardUi';
 
-export function SectionBar({ detail, size, onSelect, onBack }: {
-  detail: DetailKey; size: LayoutSize; onSelect: (key: DetailKey) => void; onBack: () => void;
+export function SectionBar({ keys, detail, size, onSelect, onBack }: {
+  keys: readonly DetailKey[]; detail: DetailKey; size: LayoutSize; onSelect: (key: DetailKey) => void; onBack: () => void;
 }) {
   const c = useTheme().theme.colors;
   const scroll = useRef<ScrollView>(null);
@@ -41,7 +41,7 @@ export function SectionBar({ detail, size, onSelect, onBack }: {
           ref={scroll} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.items}
           accessibilityRole="tablist"
         >
-          {DETAIL_KEYS.map((key) => {
+          {keys.map((key) => {
             const active = key === detail;
             return (
               <Pressable

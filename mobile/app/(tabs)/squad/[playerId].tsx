@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { PerformanceData } from '../../../lib/performanceProfile';
 import { View, StyleSheet, Alert } from 'react-native';
 import { useLocalSearchParams, useRouter, Stack } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { format, isValid, parse } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { useTheme } from '../../../contexts/ThemeContext';
@@ -25,11 +26,12 @@ import { supabase } from '../../../lib/supabase';
 import type { Player, Team, PlayerEvent } from '../../../types';
 import { ClubTrainedField } from '../../../components/players/ClubTrainedField';
 import { isSeniorTeam } from '../../../lib/clubTraining';
-import { PlanSummaryCard, PlanSummaryTile } from '../../../components/development/PlanSummaryCard';
+import { PlanSummaryTile } from '../../../components/development/PlanSummaryCard';
 import { PlayerSwitcher, PlayerSwitchLoading, playerSwitchFrom, type PlayerSwitcherProps } from '../../../components/players/PlayerSwitcher';
 import { fmPalette } from '../../../components/players/fmPalette';
 import { useIsTablet } from '../../../hooks/useIsTablet';
 import { getPlayerMatchStats, type PlayerMatchStat } from '../../../lib/services/playerMatchStats';
+import { usePlayerRouteBase } from '../../../components/players/PlayerLink';
 import { PlayerDetailView, type TrainingSession, type PlayerStats } from '../../../components/PlayerDetailView';
 import {
   Button,
@@ -71,11 +73,6 @@ function displayToIso(input: string): { iso?: string; error?: string } {
   return { iso: format(d, 'yyyy-MM-dd') };
 }
 
-/** Action d'édition, posée dans le header natif du Stack. */
-function HeaderEditButton({ onPress }: { onPress: () => void }) {
-  return <Button label="Modifier" icon="create-outline" variant="ghost" size="sm" onPress={onPress} />;
-}
-
 /**
  * Changer de joueur remplace le paramètre de la route courante : rien ne
  * s'empile, le retour ramène à l'effectif. `key` repart d'une fiche vierge, sans
@@ -111,6 +108,11 @@ function PlayerDetailScreen({ playerId, matchFilter, setMatchFilter, switcher }:
   const { theme } = useTheme();
   const c = theme.colors;
   const isTablet = useIsTablet();
+  // Sans header natif, la fiche laisse elle-même la place de la barre d'état,
+  // sauf dans les onglets sur tablette, dont le layout s'en charge.
+  const insets = useSafeAreaInsets();
+  const routeBase = usePlayerRouteBase();
+  const topInset = isTablet && routeBase !== '/player' ? 0 : insets.top;
   const router = useRouter();
   const { activeTeamId, canEditActiveTeam, teams: allTeams } = useActiveTeam();
   const { activeSeason } = useActiveSeason();
@@ -187,9 +189,8 @@ function PlayerDetailScreen({ playerId, matchFilter, setMatchFilter, switcher }:
       .finally(() => setRadarLoading(false));
   }, [playerId, activeTeamId, matchFilter, activeSeason]);
 
-  // Match par match : seul le tableau de bord tablette l'affiche.
   useEffect(() => {
-    if (!isTablet || !playerId) return;
+    if (!playerId) return;
     if (!activeTeamId) { setMatchStats([]); return; }
     let cancelled = false;
     setMatchStats(null);
@@ -197,7 +198,7 @@ function PlayerDetailScreen({ playerId, matchFilter, setMatchFilter, switcher }:
       .then(rows => { if (!cancelled) setMatchStats(rows); })
       .catch(() => { if (!cancelled) setMatchStats('error'); });
     return () => { cancelled = true; };
-  }, [isTablet, playerId, activeTeamId, matchFilter, activeSeason]);
+  }, [playerId, activeTeamId, matchFilter, activeSeason]);
 
   // Courbe note data (Volet B) : notes de match du joueur sur la saison/filtre.
   useEffect(() => {
@@ -335,15 +336,9 @@ function PlayerDetailScreen({ playerId, matchFilter, setMatchFilter, switcher }:
 
   if (loading) {
     return (
-      <View style={[styles.root, { backgroundColor: c.bg.canvas }]}>
-        {/* Le header natif garde ses options d'un joueur à l'autre : les vider. */}
-        <Stack.Screen
-          options={{
-            title: switcher ? `${switcher.playerSwitch.current.first} ${switcher.playerSwitch.current.last}` : 'Joueur',
-            headerRight: undefined,
-          }}
-        />
-        {switcher ? <PlayerSwitchLoading {...switcher} /> : <SkeletonDetail />}
+      <View style={[styles.root, { backgroundColor: c.bg.canvas, paddingTop: topInset }]}>
+        <Stack.Screen options={{ headerShown: false }} />
+        {switcher ? <PlayerSwitchLoading {...switcher} onBack={() => router.back()} /> : <SkeletonDetail />}
       </View>
     );
   }
@@ -370,23 +365,10 @@ function PlayerDetailScreen({ playerId, matchFilter, setMatchFilter, switcher }:
   const availableTeams = allTeams.filter(t => !playerTeams.some(pt => pt.id === t.id));
 
   return (
-    <>
-      {/* « Modifier » vit dans le header natif : le bandeau de la fiche portait
-          sa propre ligne « ‹ Effectif / Modifier » juste sous le header système,
-          soit deux barres de navigation empilées pour la même chose.
-
-          Ça a fait disparaître « Modifier » de l'iPad : `squad/_layout` posait
-          `headerShown: !isTablet` sur tout le Stack, il n'y avait donc aucun
-          header pour l'accueillir, et le retour vers l'effectif manquait avec
-          lui. Corrigé dans le layout, pas ici : sur tablette seule la racine
-          masque son header, les écrans empilés le gardent. Cet écran n'a donc
-          plus de cas particulier. */}
-      <Stack.Screen
-        options={{
-          title: `${player.first_name} ${player.last_name}`,
-          headerRight: () => <HeaderEditButton onPress={openEditModal} />,
-        }}
-      />
+    <View style={[styles.root, { paddingTop: topInset }]}>
+      {/* Pas de header natif : le bandeau porte le retour, le nom et « Modifier »,
+          une seule barre au lieu de deux. */}
+      <Stack.Screen options={{ headerShown: false }} />
       <PlayerDetailView
         player={player}
         playerTeams={playerTeams}
@@ -403,16 +385,11 @@ function PlayerDetailScreen({ playerId, matchFilter, setMatchFilter, switcher }:
         matchFilter={matchFilter}
         updatingTeamId={updatingTeamId}
         isManager={true}
+        onBack={() => router.back()}
+        onEdit={openEditModal}
         switcherSlot={switcher && <PlayerSwitcher {...switcher} />}
-        planSlot={planProps && !isTablet ? <PlanSummaryCard {...planProps} /> : undefined}
-        dashboard={
-          isTablet
-            ? {
-                matches: matchStats,
-                planTile: planProps && <PlanSummaryTile {...planProps} p={fmPalette(c, theme.scheme)} />,
-              }
-            : undefined
-        }
+        matches={matchStats}
+        planTile={planProps && <PlanSummaryTile {...planProps} p={fmPalette(c, theme.scheme)} />}
         onMatchFilterChange={setMatchFilter}
         onAddToTeam={handleAddToTeam}
         onRemoveFromTeam={handleRemoveFromTeam}
@@ -557,7 +534,7 @@ function PlayerDetailScreen({ playerId, matchFilter, setMatchFilter, switcher }:
           />
         </View>
       </Sheet>
-    </>
+    </View>
   );
 }
 

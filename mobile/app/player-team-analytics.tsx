@@ -20,7 +20,7 @@ export default function PlayerTeamAnalyticsScreen() {
   const c = theme.colors;
 
   return (
-    <Screen edgeTop>
+    <Screen edgeTop scroll={false} bleed fullWidth contentContainerStyle={{ paddingBottom: 0 }}>
       <View
         style={{
           flexDirection: 'row',
@@ -28,6 +28,7 @@ export default function PlayerTeamAnalyticsScreen() {
           gap: theme.space.sm,
           paddingTop: insets.top ? 0 : theme.space.sm,
           paddingBottom: theme.space.md,
+          paddingHorizontal: theme.space.lg,
         }}
       >
         <Pressable

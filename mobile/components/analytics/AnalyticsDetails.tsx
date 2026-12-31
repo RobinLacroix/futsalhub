@@ -30,11 +30,11 @@ const winRatio = (r: WinRecord) => (r.total === 0 ? 0 : r.wins / r.total);
 const recordOf = (rows: MatchRow[]): WinRecord => ({ wins: rows.filter((m) => m.result === 'W').length, total: rows.length });
 const recentFirst = (rows: MatchRow[]) => [...rows].reverse();
 
-/** Match suivi : son rapport. Sinon : sa saisie. */
-function useOpenMatch() {
+/** Match suivi : son rapport. Sinon : sa saisie. Rien en lecture seule (espace joueur) : ces écrans sont ceux du staff. */
+function useOpenMatch(readOnly = false) {
   const router = useRouter();
   return {
-    report: (m: MatchRow) => (m.tracked
+    report: readOnly ? undefined : (m: MatchRow) => (m.tracked
       ? router.push({ pathname: '/(tabs)/tracker/match-report/[matchId]', params: { matchId: m.id } })
       : router.push({ pathname: '/(tabs)/tracker/record', params: { matchId: m.id } })),
     record: (matchId?: string) => router.push({ pathname: '/(tabs)/tracker/record', params: matchId ? { matchId } : {} }),
@@ -60,14 +60,15 @@ function useMatchTable(): { lead: LeadColumn<MatchRow>; score: Column<MatchRow> 
   };
 }
 
-const matchLabel = (m: MatchRow) => `${m.title}, ${shortDate(m.date)}, ${m.scored} à ${m.conceded}. ${m.tracked ? 'Ouvre le rapport' : 'Ouvre la saisie'}`;
+const matchLabel = (m: MatchRow) => `${m.title}, ${shortDate(m.date)}, ${m.scored} à ${m.conceded}`;
+const matchLinkLabel = (m: MatchRow) => `${matchLabel(m)}. ${m.tracked ? 'Ouvre le rapport' : 'Ouvre la saisie'}`;
 
 // ─── Saison ───────────────────────────────────────────────────────────────────
 
-export function SeasonDetail({ data, size }: { data: TeamDashboard; size: LayoutSize }) {
+export function SeasonDetail({ data, size, readOnly = false }: { data: TeamDashboard; size: LayoutSize; readOnly?: boolean }) {
   const { matches, threshold } = data;
   const { lead, score } = useMatchTable();
-  const open = useOpenMatch();
+  const open = useOpenMatch(readOnly);
   const [picked, setPicked] = useState<string | null>(null);
   const selected = matches.find((m) => m.id === picked) ?? matches[matches.length - 1];
   const isHome = (m: MatchRow) => m.location.toLowerCase().includes('dom');
@@ -85,12 +86,12 @@ export function SeasonDetail({ data, size }: { data: TeamDashboard; size: Layout
       {selected && (
         <Panel title="Buts par match" hint={<GoalTypesLegend matches={matches} />}>
           <SeasonChart matches={matches} threshold={threshold.value} minHeight={300} detailed selectedId={selected.id} onSelect={setPicked} />
-          <SelectedMatch match={selected} onOpen={() => open.report(selected)} />
+          <SelectedMatch match={selected} onOpen={open.report && (() => open.report?.(selected))} />
         </Panel>
       )}
       <DataTable
         rows={recentFirst(matches)} rowKey={(m) => m.id} empty="Aucun match joué sur cette sélection."
-        lead={lead} onPressRow={open.report} rowLabel={matchLabel}
+        lead={lead} onPressRow={open.report} rowLabel={open.report ? matchLinkLabel : matchLabel}
         columns={[
           score,
           { head: 'Tirs (cadrés)', width: 78, sort: known((m) => m.shots), cell: live((m) => `${m.shots} (${m.shotsOnTarget})`) },
@@ -99,22 +100,28 @@ export function SeasonDetail({ data, size }: { data: TeamDashboard; size: Layout
           { head: 'Pertes', width: 62, sort: known((m) => m.ballLosses), cell: live((m) => m.ballLosses) },
         ]}
       />
-      <Muted>Un match suivi ouvre son rapport. Un match sans statistiques (tirets) ouvre sa saisie.</Muted>
-      <Button label="Enregistrer un match" icon="videocam-outline" variant="secondary" onPress={() => open.record()} />
+      {readOnly ? <Muted>Un tiret signale un match sans statistiques relevées.</Muted> : (
+        <>
+          <Muted>Un match suivi ouvre son rapport. Un match sans statistiques (tirets) ouvre sa saisie.</Muted>
+          <Button label="Enregistrer un match" icon="videocam-outline" variant="secondary" onPress={() => open.record()} />
+        </>
+      )}
     </View>
   );
 }
 
 /** Le match touché dans le graphique : ce que l'infobulle montre sur ordinateur. */
-function SelectedMatch({ match: m, onOpen }: { match: MatchRow; onOpen: () => void }) {
+function SelectedMatch({ match: m, onOpen }: { match: MatchRow; onOpen?: () => void }) {
   const c = useTheme().theme.colors;
   const color = useResultColors();
   const split = useSplit();
   const describe = (goals: GoalSplit) => split.filter(({ key }) => goals[key] > 0).map(({ key, label }) => `${goals[key]} ${label}`).join(', ') || 'aucun';
   return (
     <Pressable
-      onPress={() => { haptics.tapLight(); onOpen(); }}
-      accessibilityRole="button" accessibilityLabel={matchLabel(m)}
+      disabled={!onOpen}
+      onPress={() => { haptics.tapLight(); onOpen?.(); }}
+      accessibilityRole={onOpen ? 'button' : undefined}
+      accessibilityLabel={`${onOpen ? matchLinkLabel(m) : matchLabel(m)}. Marqués : ${describe(m.scoredByType)}. Encaissés : ${describe(m.concededByType)}`}
       style={({ pressed }) => [styles.selected, { backgroundColor: pressed ? c.border.subtle : c.bg.sunken }]}
     >
       <View style={styles.flex}>
@@ -125,7 +132,7 @@ function SelectedMatch({ match: m, onOpen }: { match: MatchRow; onOpen: () => vo
         <Text variant="caption">Marqués : {describe(m.scoredByType)}</Text>
         <Text variant="caption">Encaissés : {describe(m.concededByType)}</Text>
       </View>
-      <Ionicons name="chevron-forward" size={18} color={c.text.tertiary} />
+      {onOpen && <Ionicons name="chevron-forward" size={18} color={c.text.tertiary} />}
     </Pressable>
   );
 }
@@ -283,11 +290,13 @@ export function TypesDetail({ data, size, goalsByType, matchEvents }: {
 
 // ─── Efficacité ───────────────────────────────────────────────────────────────
 
-export function EfficiencyDetail({ data, size, playerById, matchEvents, nameOf }: {
-  data: TeamDashboard; size: LayoutSize; playerById: ReadonlyMap<string, Player>; matchEvents: MatchEvents[]; nameOf: (id: string) => string | null;
+export function EfficiencyDetail({ data, size, staff }: {
+  data: TeamDashboard; size: LayoutSize;
+  /** Gardiens et jeu à 5, joueur par joueur. Absent dans l'espace joueur. */
+  staff?: { playerById: ReadonlyMap<string, Player>; matchEvents: MatchEvents[]; nameOf: (id: string) => string | null };
 }) {
   const { lead, score } = useMatchTable();
-  const open = useOpenMatch();
+  const open = useOpenMatch(!staff);
   const e = data.efficiency;
   const ours = conversion(e.goals, e.shotsOnTarget);
   const theirs = conversion(e.opponentGoals, e.opponentShotsOnTarget);
@@ -303,7 +312,7 @@ export function EfficiencyDetail({ data, size, playerById, matchEvents, nameOf }
     return v === null ? null : 100 - v;
   };
   const keeperName = (id: string) => {
-    const p = playerById.get(id);
+    const p = staff?.playerById.get(id);
     return p ? `${p.first_name} ${p.last_name}` : 'Gardien';
   };
   return (
@@ -317,7 +326,7 @@ export function EfficiencyDetail({ data, size, playerById, matchEvents, nameOf }
           { label: 'Récupérations par match', value: perMatch(e.recoveries), sub: `${perMatch(e.ballLosses)} pertes de balle` },
         ]} />
       )}
-      <View style={[styles.stack, size === 'wide' && styles.columns]}>
+      {staff && <View style={[styles.stack, size === 'wide' && styles.columns]}>
         <View style={size === 'wide' && styles.flex}>
           <DataTable
             rows={data.goalkeepers} rowKey={(r) => r.playerId} empty="Aucun tir adverse relevé avec un gardien identifié."
@@ -336,11 +345,11 @@ export function EfficiencyDetail({ data, size, playerById, matchEvents, nameOf }
             ]}
           />
         </View>
-        <Panel title="Jeu à 5" style={size === 'wide' && styles.flex}><SeasonInsight kind="powerPlay" matches={matchEvents} nameOf={nameOf} /></Panel>
-      </View>
+        <Panel title="Jeu à 5" style={size === 'wide' && styles.flex}><SeasonInsight kind="powerPlay" matches={staff.matchEvents} nameOf={staff.nameOf} /></Panel>
+      </View>}
       <DataTable
         rows={recentFirst(data.matches.filter((m) => m.tracked))} rowKey={(m) => m.id} empty="Aucun match suivi en direct sur cette sélection."
-        lead={lead} onPressRow={open.report} rowLabel={matchLabel}
+        lead={lead} onPressRow={open.report} rowLabel={open.report ? matchLinkLabel : matchLabel}
         columns={[
           score,
           { head: 'Cadrés', width: 62, sort: (m) => m.shotsOnTarget, cell: (m) => m.shotsOnTarget },
@@ -447,9 +456,9 @@ export function CombosDetail({ combos, size, playerById, matchEvents, nameOf }: 
 
 const HALF_TIME: Record<HalfTime, string> = { lead: 'Devant', tie: 'Égalité', trail: 'Menés' };
 
-export function ScenariosDetail({ data, size }: { data: TeamDashboard; size: LayoutSize }) {
+export function ScenariosDetail({ data, size, readOnly = false }: { data: TeamDashboard; size: LayoutSize; readOnly?: boolean }) {
   const { lead, score } = useMatchTable();
-  const open = useOpenMatch();
+  const open = useOpenMatch(readOnly);
   return (
     <View style={styles.stack}>
       <Facts size={size} items={SCENARIOS.map(({ label, pick }) => {
@@ -458,7 +467,7 @@ export function ScenariosDetail({ data, size }: { data: TeamDashboard; size: Lay
       })} />
       <DataTable
         rows={recentFirst(data.matches)} rowKey={(m) => m.id} empty="Aucun match joué sur cette sélection."
-        lead={{ ...lead, width: 124 }} onPressRow={open.report} rowLabel={matchLabel}
+        lead={{ ...lead, width: 124 }} onPressRow={open.report} rowLabel={open.report ? matchLinkLabel : matchLabel}
         columns={[
           score,
           { head: 'Premier but', width: 74, cell: (m) => (m.scenario?.first == null ? '—' : m.scenario.first === 'us' ? 'Nous' : 'Adversaire') },

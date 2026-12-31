@@ -156,7 +156,7 @@ function ThemedRoot() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="(player-tabs)" />
         {/* Fiche ouverte depuis un nom : par-dessus les onglets, cf. PlayerLink. */}
-        <Stack.Screen name="player/[playerId]" options={{ ...stackedHeader, title: 'Joueur' }} />
+        <Stack.Screen name="player/[playerId]" options={{ title: 'Joueur', headerShown: false }} />
         <Stack.Screen name="player/plan" options={{ ...stackedHeader, title: 'Plan du joueur' }} />
         <Stack.Screen name="player/cycle" options={{ ...stackedHeader, title: 'Cycle en cours' }} />
         <Stack.Screen name="player-settings" options={{ title: 'Réglages' }} />

@@ -2,7 +2,7 @@
  * Analyse des matchs, côté staff. Miroir de app/webapp/manager/analytics/AnalyticsDashboard.tsx.
  *
  * Tablette en paysage : toute la saison sur un écran. Tablette en portrait :
- * deux colonnes. Téléphone : une colonne, la saison et les alertes d'abord.
+ * deux colonnes. Téléphone : une colonne resserrée, la saison et les alertes d'abord.
  * Chaque brique résume une section et l'ouvre au toucher (`onOpen`).
  */
 
@@ -26,6 +26,7 @@ import { conversion, type GoalTypeRow, type Signal, type TeamDashboard, type Win
 
 const KEY_PLAYERS = 5;
 const MAX_SIGNALS = 4;
+const MAX_SIGNALS_PHONE = 3;
 
 export interface AnalyticsDashboardProps {
   size: LayoutSize;
@@ -78,9 +79,41 @@ export function AnalyticsDashboard(props: AnalyticsDashboardProps) {
       <PeriodsTile {...props} />
       <TypesTile {...props} />
       <EfficiencyTile {...props} />
+      <View style={styles.row}>
+        <View style={styles.share}><ScenariosTile {...props} /></View>
+        <View style={styles.share}><ShotZonesTile {...props} /></View>
+      </View>
       <CombosTile {...props} />
-      <ScenariosTile {...props} />
-      <ShotZonesTile {...props} />
+    </View>
+  );
+}
+
+type TeamTileProps = Pick<AnalyticsDashboardProps, 'size' | 'data' | 'goalsByType' | 'onOpen'>;
+
+/** Sections ouvertes au joueur : le collectif seulement, aucune comparaison entre coéquipiers. */
+export const COLLECTIVE_KEYS = ['matches', 'periods', 'types', 'efficiency', 'scenarios'] as const satisfies readonly DetailKey[];
+
+/** Espace joueur : les briques d'équipe. */
+export function CollectiveDashboard(props: TeamTileProps) {
+  if (props.size === 'phone') {
+    return (
+      <View style={styles.stack}>
+        <SeasonTile {...props} />
+        <PeriodsTile {...props} />
+        <TypesTile {...props} />
+        <EfficiencyTile {...props} />
+        <ScenariosTile {...props} />
+      </View>
+    );
+  }
+  const half = [<PeriodsTile key="periods" {...props} />, <TypesTile key="types" {...props} />];
+  const rest = [<EfficiencyTile key="efficiency" {...props} />, <ScenariosTile key="scenarios" {...props} />];
+  return (
+    <View style={styles.wide}>
+      <SeasonTile {...props} />
+      {props.size === 'wide'
+        ? <View style={styles.row}>{half}{rest}</View>
+        : <><View style={styles.row}>{half}</View><View style={styles.row}>{rest}</View></>}
     </View>
   );
 }
@@ -90,15 +123,16 @@ const share = (size: LayoutSize) => (size === 'phone' ? undefined : styles.share
 
 // ─── Saison ───────────────────────────────────────────────────────────────────
 
-const CHART_HEIGHT: Record<LayoutSize, number> = { phone: 210, medium: 220, wide: 170 };
+const CHART_HEIGHT: Record<LayoutSize, number> = { phone: 156, medium: 220, wide: 170 };
 
-function SeasonTile({ data, size, onOpen }: AnalyticsDashboardProps) {
+function SeasonTile({ data, size, onOpen }: TeamTileProps) {
   const c = useTheme().theme.colors;
   const { value, below, above } = data.threshold;
-  const legend = <GoalTypesLegend matches={data.matches} />;
+  const phone = size === 'phone';
+  const legend = <GoalTypesLegend matches={data.matches} short={phone} />;
   const pills = [
-    { r: below, tone: c.positive, text: `avec ${value} encaissé${value > 1 ? 's' : ''} ou moins` },
-    { r: above, tone: c.negative, text: `avec ${value + 1} encaissés ou plus` },
+    { r: below, tone: c.positive, text: phone ? `si ${value > 0 ? `0 à ${value}` : value} enc.` : `avec ${value} encaissé${value > 1 ? 's' : ''} ou moins` },
+    { r: above, tone: c.negative, text: phone ? `si ${value + 1} enc. ou +` : `avec ${value + 1} encaissés ou plus` },
   ].filter((p) => p.r.total > 0);
   return (
     <Tile
@@ -110,7 +144,7 @@ function SeasonTile({ data, size, onOpen }: AnalyticsDashboardProps) {
         <>
           {size === 'phone' && legend}
           <SeasonChart matches={data.matches} threshold={value} minHeight={CHART_HEIGHT[size]} />
-          <View style={styles.pills}>
+          <View style={[styles.pills, phone && styles.pillsPhone]}>
             {pills.map((p) => (
               <View key={p.text} style={[styles.pill, { backgroundColor: p.tone.subtle }]}>
                 <Text variant="caption" color={p.tone.default}>
@@ -131,8 +165,9 @@ function SignalsTile({ signals, size, onOpen }: AnalyticsDashboardProps) {
   const c = useTheme().theme.colors;
   // Au moins un point fort reste visible, même quand les alertes s'accumulent.
   const strengths = signals.filter((s) => s.tone === 'strength');
-  const alerts = signals.filter((s) => s.tone === 'alert').slice(0, MAX_SIGNALS - Math.min(1, strengths.length));
-  const visible = [...alerts, ...strengths.slice(0, MAX_SIGNALS - alerts.length)];
+  const max = size === 'phone' ? MAX_SIGNALS_PHONE : MAX_SIGNALS;
+  const alerts = signals.filter((s) => s.tone === 'alert').slice(0, max - Math.min(1, strengths.length));
+  const visible = [...alerts, ...strengths.slice(0, max - alerts.length)];
   return (
     <Tile
       detail="insights" title="À retenir" onOpen={onOpen} style={share(size)}
@@ -188,18 +223,18 @@ export function PeriodsChart({ periods, height }: { periods: TeamDashboard['peri
   );
 }
 
-function PeriodsTile({ data, size, onOpen }: AnalyticsDashboardProps) {
+function PeriodsTile({ data, size, onOpen }: TeamTileProps) {
   return (
     <Tile
       detail="periods" title="Quand" hint={<SidesLegend short />} onOpen={onOpen} style={share(size)}
       summary={`Buts par quart de mi-temps : ${data.periods.map((p) => `${p.scored} à ${p.conceded}`).join(', ')}`}
     >
-      {data.trackedCount === 0 ? <Muted>Aucun match suivi en direct</Muted> : <PeriodsChart periods={data.periods} height={size === 'phone' ? 120 : 100} />}
+      {data.trackedCount === 0 ? <Muted>Aucun match suivi en direct</Muted> : <PeriodsChart periods={data.periods} height={size === 'phone' ? 92 : 100} />}
     </Tile>
   );
 }
 
-function TypesTile({ goalsByType, size, onOpen }: AnalyticsDashboardProps) {
+function TypesTile({ goalsByType, size, onOpen }: TeamTileProps) {
   const { theme } = useTheme();
   const { us, them } = useSides();
   const max = Math.max(1, ...goalsByType.flatMap((g) => [g.scored, g.conceded]));
@@ -235,7 +270,7 @@ function Num({ w, bold, color, muted, children }: { w: number; bold?: boolean; c
     : <Text variant="callout" weight={bold ? '700' : undefined} color={color} numeric numberOfLines={1} style={[styles.right, { width: w }]}>{children}</Text>;
 }
 
-function EfficiencyTile({ data, size, onOpen }: AnalyticsDashboardProps) {
+function EfficiencyTile({ data, size, onOpen }: TeamTileProps) {
   const e = data.efficiency;
   return (
     <Tile
@@ -327,15 +362,15 @@ export const SCENARIOS: { label: string; ring?: string; pick: (s: TeamDashboard[
   { label: '1er but pour nous', pick: (s) => s.first.us },
   { label: '1er but adverse', pick: (s) => s.first.them },
   { label: 'Devant à la pause', ring: 'Devant', pick: (s) => s.halfTime.lead },
-  { label: 'À égalité à la pause', ring: 'À égalité', pick: (s) => s.halfTime.tie },
+  { label: 'À égalité à la pause', ring: 'Égalité', pick: (s) => s.halfTime.tie },
   { label: 'Menés à la pause', ring: 'Menés', pick: (s) => s.halfTime.trail },
 ];
 
-function ScenariosTile({ data, size, onOpen }: AnalyticsDashboardProps) {
+function ScenariosTile({ data, size, onOpen }: TeamTileProps) {
   const { scenarios } = data;
   return (
     <Tile
-      detail="scenarios" title="Scénario" hint="victoires / matchs" onOpen={onOpen} style={share(size)}
+      detail="scenarios" title="Scénario" hint={size === 'phone' ? 'V / matchs' : 'victoires / matchs'} onOpen={onOpen} style={size === 'phone' ? styles.grow : styles.share}
       summary={SCENARIOS.map(({ label, pick }) => `${label} : ${pick(scenarios).wins} victoires sur ${pick(scenarios).total}`).join('. ')}
     >
       {scenarios.known === 0
@@ -362,7 +397,7 @@ function ShotZonesTile({ matchEvents, size, onOpen }: AnalyticsDashboardProps) {
   const located = ours.located + theirs.located;
   return (
     <Tile
-      detail="shots" title="Zones de tir" hint="buts / tirs" onOpen={onOpen} style={share(size)}
+      detail="shots" title="Zones de tir" hint={size === 'phone' ? undefined : 'buts / tirs'} onOpen={onOpen} style={size === 'phone' ? styles.grow : styles.share}
       summary={located === 0 ? 'Aucun tir placé' : panels.map((p) => `${p.title}, ${p.stats.located} placés sur ${p.stats.total}`).join('. ')}
     >
       {located === 0 ? <Muted>Aucun tir placé sur le terrain</Muted> : (
@@ -373,11 +408,13 @@ function ShotZonesTile({ matchEvents, size, onOpen }: AnalyticsDashboardProps) {
                 <View key={p.title} style={[styles.pitchColumn, { width: pitch }]}>
                   <Text variant="caption" weight="700">{p.title}</Text>
                   <ZonePitch stats={p.stats} color={p.color} width={pitch} label={p.title} />
-                  <Muted>{p.stats.located} sur {p.stats.total} placés</Muted>
+                  {size !== 'phone' && <Muted>{p.stats.located} sur {p.stats.total} placés</Muted>}
                 </View>
               ))}
             </View>
           )}
+          {/* Sur téléphone, penalties et jets francs restent dans la section. */}
+          {size !== 'phone' && (
           <View style={styles.spots}>
             <View style={styles.line}><View style={styles.flex} /><Num w={42} muted>Nous</Num><Num w={42} muted>Adv.</Num></View>
             {SPOT_KEYS.map((key) => (
@@ -388,6 +425,7 @@ function ShotZonesTile({ matchEvents, size, onOpen }: AnalyticsDashboardProps) {
               </View>
             ))}
           </View>
+          )}
         </View>
       )}
     </Tile>
@@ -408,6 +446,7 @@ const styles = StyleSheet.create({
   line: { flexDirection: 'row', alignItems: 'center', gap: 6 },
 
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  pillsPhone: { flexWrap: 'nowrap', justifyContent: 'space-between', gap: 6 },
   pill: { borderRadius: 6, paddingHorizontal: 9, paddingVertical: 4 },
 
   signal: { flexDirection: 'row', gap: 8 },

@@ -1,92 +1,16 @@
-/** Espace joueur, « Mes stats » : ses chiffres match par match. */
-import { useCallback, useEffect, useState } from 'react';
+/** Fiche joueur : ses chiffres sur un match. */
 import { StyleSheet, View } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
 import {
   formatCards,
   formatLiveDetail,
   formatPlayTime,
-  getPlayerMatchStats,
   type PlayerMatchStat,
 } from '../../lib/services/playerMatchStats';
-import type { MatchTypeFilter } from '../../lib/services/players';
-import { Badge, Button, EmptyState, SkeletonList, Text } from '../ui';
-
-const PREVIEW = 5;
+import { Badge, Text } from '../ui';
 
 const fmtDate = (iso: string) =>
   new Date(iso).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
-
-export interface PlayerMatchListProps {
-  playerId: string;
-  teamId: string | null;
-  filter: MatchTypeFilter;
-  season?: string;
-}
-
-export function PlayerMatchList({ playerId, teamId, filter, season }: PlayerMatchListProps) {
-  const [matches, setMatches] = useState<PlayerMatchStat[] | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    setMatches(null);
-    setFailed(false);
-    setExpanded(false);
-    if (!teamId) {
-      setMatches([]);
-      return;
-    }
-    let cancelled = false;
-    getPlayerMatchStats(playerId, teamId, filter, season)
-      .then((rows) => { if (!cancelled) setMatches(rows); })
-      .catch(() => { if (!cancelled) setFailed(true); });
-    return () => { cancelled = true; };
-  }, [playerId, teamId, filter, season, attempt]);
-
-  const retry = useCallback(() => setAttempt((n) => n + 1), []);
-
-  if (failed) {
-    return (
-      <EmptyState
-        icon="cloud-offline-outline"
-        title="Tes matchs ne se chargent pas"
-        action={{ label: 'Réessayer', onPress: retry }}
-        compact
-      />
-    );
-  }
-  if (!matches) return <SkeletonList rows={3} />;
-  if (matches.length === 0) {
-    return (
-      <EmptyState
-        icon="football-outline"
-        title="Aucun match"
-        description="Tes chiffres apparaîtront ici après ton premier match."
-        compact
-      />
-    );
-  }
-
-  const visible = expanded ? matches : matches.slice(0, PREVIEW);
-  return (
-    <View>
-      {visible.map((m, i) => (
-        <MatchRow key={m.matchId} match={m} first={i === 0} />
-      ))}
-      {matches.length > PREVIEW && (
-        <Button
-          label={expanded ? 'Réduire' : `Voir les ${matches.length} matchs`}
-          icon={expanded ? 'chevron-up' : 'chevron-down'}
-          variant="ghost"
-          size="sm"
-          onPress={() => setExpanded((v) => !v)}
-        />
-      )}
-    </View>
-  );
-}
 
 export function MatchRow({ match: m, first }: { match: PlayerMatchStat; first: boolean }) {
   const { theme } = useTheme();

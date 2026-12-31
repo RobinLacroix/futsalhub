@@ -2,8 +2,8 @@ import type { PerformanceData } from '../../lib/performanceProfile';
 import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { ChipGroup, EmptyState } from '../../components/ui';
-import { MyPlanPanel } from '../../components/development/MyPlanPanel';
+import { EmptyState } from '../../components/ui';
+import { MyPlanCard } from '../../components/development/MyPlanCard';
 import { SkeletonDetail } from '../../components/ui/Skeleton';
 import { makeStyles } from '../../contexts/ThemeContext';
 import { useAppRole } from '../../contexts/AppRoleContext';
@@ -17,17 +17,9 @@ import {
 import { getPlayerTrainingCalendar } from '../../lib/services/trainings';
 import { getMyOwnFeedbackHistory, type PlayerFeedbackRow } from '../../lib/services/feedback';
 import { getMyPlayerTeamIds } from '../../lib/services/playerConvocations';
-import { getMyPlan } from '../../lib/services/developmentPlans';
 import type { PlayerEvent } from '../../types';
 import { PlayerDetailView, type TrainingSession, type PlayerStats } from '../../components/PlayerDetailView';
-import { PlayerMatchList } from '../../components/players/PlayerMatchList';
-
-type Segment = 'plan' | 'stats' | 'health';
-const SEGMENTS: { value: Segment; label: string }[] = [
-  { value: 'plan', label: 'Mon plan' },
-  { value: 'stats', label: 'Mes stats' },
-  { value: 'health', label: 'Santé' },
-];
+import { getPlayerMatchStats, type PlayerMatchStat } from '../../lib/services/playerMatchStats';
 
 /** Les événements (entretiens, sanctions) sont un outil du staff : jamais lus ici. */
 const NO_EVENTS: PlayerEvent[] = [];
@@ -45,12 +37,9 @@ export default function PlayerProfileScreen() {
   const [feedbackRows, setFeedbackRows]   = useState<PlayerFeedbackRow[]>([]);
   const [feedbackLoading, setFeedbackLoading] = useState(false);
   const [allSessions, setAllSessions]     = useState<TrainingSession[]>([]);
+  const [matches, setMatches]             = useState<PlayerMatchStat[] | 'error' | null>(null);
   const [matchFilter, setMatchFilter]     = useState<MatchTypeFilter>('all');
   const [loading, setLoading]             = useState(true);
-  // Rubrique touchée par le joueur. Tant qu'il n'a rien choisi, la présence d'un plan décide.
-  const [chosen, setChosen]               = useState<Segment | null>(null);
-  const [hasPlan, setHasPlan]             = useState<boolean | null>(null);
-  const segment: Segment | null = chosen ?? (hasPlan === null ? null : hasPlan ? 'plan' : 'stats');
 
   const loadBaseData = useCallback(async () => {
     if (!player?.id) { setLoading(false); return; }
@@ -78,17 +67,6 @@ export default function PlayerProfileScreen() {
 
   useEffect(() => { loadBaseData(); }, [loadBaseData]);
 
-  // Relu à chaque retour sur l'onglet : le staff peut partager un plan entre-temps.
-  useFocusEffect(useCallback(() => {
-    if (!player?.id || chosen || hasPlan) return;
-    let cancelled = false;
-    getMyPlan()
-      .then((plan) => { if (!cancelled) setHasPlan(plan !== null); })
-      // Plan illisible : « Mon plan » explique la panne et propose de réessayer.
-      .catch(() => { if (!cancelled) setHasPlan((known) => known ?? true); });
-    return () => { cancelled = true; };
-  }, [player?.id, chosen, hasPlan]));
-
   useEffect(() => {
     if (!player?.id || !teamId) return;
     setStats(null);
@@ -99,6 +77,17 @@ export default function PlayerProfileScreen() {
       .catch(() => setRadarData(null))
       .finally(() => setRadarLoading(false));
   }, [player?.id, teamId, matchFilter, activeSeason]);
+
+  // Relu à chaque retour sur l'onglet : un échec réseau se répare tout seul.
+  useFocusEffect(useCallback(() => {
+    if (loading) return;
+    if (!player?.id || !teamId) { setMatches([]); return; }
+    let cancelled = false;
+    getPlayerMatchStats(player.id, teamId, matchFilter, activeSeason)
+      .then((rows) => { if (!cancelled) setMatches(rows); })
+      .catch(() => { if (!cancelled) setMatches('error'); });
+    return () => { cancelled = true; };
+  }, [loading, player?.id, teamId, matchFilter, activeSeason]));
 
   useEffect(() => {
     if (!player?.id) return;
@@ -122,18 +111,10 @@ export default function PlayerProfileScreen() {
   // Équipes auxquelles appartient le joueur (lecture seule)
   const playerTeams = allTeams.filter(t => t.id === teamId);
 
+  if (loading) return <View style={styles.loadingWrap}><SkeletonDetail /></View>;
+
   return (
-    <View style={styles.root}>
-      <ChipGroup label="Rubrique de ma fiche" options={SEGMENTS} value={segment} onChange={setChosen} style={styles.segments} />
-      {segment === 'plan' ? (
-        <MyPlanPanel />
-      ) : segment === null || loading ? (
-        <View style={styles.loadingWrap}>
-          <SkeletonDetail />
-        </View>
-      ) : (
     <PlayerDetailView
-      section={segment}
       player={player}
       playerTeams={playerTeams}
       availableTeams={[]}
@@ -148,15 +129,12 @@ export default function PlayerProfileScreen() {
       updatingTeamId={null}
       isManager={false}
       onMatchFilterChange={setMatchFilter}
-      matchListSlot={<PlayerMatchList playerId={player.id} teamId={teamId} filter={matchFilter} season={activeSeason} />}
+      matches={matches}
+      planTile={<MyPlanCard />}
     />
-      )}
-    </View>
   );
 }
 
 const useStyles = makeStyles((t) => ({
-  root: { flex: 1, backgroundColor: t.colors.bg.canvas },
-  segments: { paddingHorizontal: t.space.lg, paddingVertical: t.space.md },
   loadingWrap: { flex: 1, padding: t.space.lg, backgroundColor: t.colors.bg.canvas },
 }));

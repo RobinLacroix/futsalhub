@@ -10,6 +10,7 @@ import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTheme } from '../../contexts/ThemeContext';
+import { useIsTablet } from '../../hooks/useIsTablet';
 import { haptics } from '../../lib/design/haptics';
 import { SkeletonList, Text } from '../ui';
 import { fmPalette } from './fmPalette';
@@ -88,24 +89,42 @@ function Arrow({ icon, label, player, onSelect }: {
   );
 }
 
+/** Retour, posé au début du bandeau (la fiche n'a pas de header natif). */
+export function BandBack({ onPress }: { onPress: () => void }) {
+  const { theme } = useTheme();
+  const p = fmPalette(theme.colors, theme.scheme);
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel="Retour"
+      hitSlop={{ top: 8, bottom: 8, left: 14, right: 4 }}
+      style={({ pressed }) => [styles.back, { backgroundColor: p.onBrandFill }, pressed && { opacity: 0.6 }]}
+    >
+      <Ionicons name="chevron-back" size={20} color={p.onBrand} />
+    </Pressable>
+  );
+}
+
 /**
  * Chargement entre deux joueurs : le bandeau et ses flèches restent en place,
  * avec le nom du nouveau joueur. On enchaîne sans attendre les données.
  */
-export function PlayerSwitchLoading({ playerSwitch, onSelect }: PlayerSwitcherProps) {
+export function PlayerSwitchLoading({ playerSwitch, onSelect, onBack }: PlayerSwitcherProps & {
+  onBack: () => void;
+}) {
   const { theme } = useTheme();
+  const phone = !useIsTablet();
   const p = useMemo(() => fmPalette(theme.colors, theme.scheme), [theme]);
   return (
     <>
-      <View style={[styles.band, { backgroundColor: p.brand }]}>
-        <View style={[styles.ring, { borderColor: p.onBrandBorder, backgroundColor: p.onBrandFill }]} />
+      <View style={[styles.band, phone && styles.bandPhone, { backgroundColor: p.brand }]}>
+        <BandBack onPress={onBack} />
+        <View style={[styles.ring, phone && styles.ringPhone, { borderColor: p.onBrandBorder, backgroundColor: p.onBrandFill }]} />
         <PlayerSwitcher playerSwitch={playerSwitch} onSelect={onSelect} />
         <View style={styles.identity}>
-          <Text variant="display" color={p.onBrand} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
-            {playerSwitch.current.last.toUpperCase()}
-          </Text>
-          <Text variant="body" color={p.onBrandMuted} numberOfLines={1}>
-            {playerSwitch.current.first}
+          <Text variant={phone ? 'title' : 'display'} color={p.onBrand} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
+            {`${playerSwitch.current.first} `}{playerSwitch.current.last.toUpperCase()}
           </Text>
           <View style={styles.tagSpace} />
         </View>
@@ -114,6 +133,11 @@ export function PlayerSwitchLoading({ playerSwitch, onSelect }: PlayerSwitcherPr
     </>
   );
 }
+
+/** Même hauteur de bandeau pendant le chargement et après. */
+export const BAND_TIGHT_HEIGHT = 94;
+/** Téléphone : nom, chiffres, filtres. */
+const BAND_PHONE_HEIGHT = 152;
 
 const styles = StyleSheet.create({
   arrows: { flexDirection: 'row', marginHorizontal: -6 },
@@ -124,8 +148,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   // Mêmes cotes que le bandeau de PlayerDetailView : les flèches ne bougent pas.
-  band: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 14, paddingVertical: 12 },
-  ring: { width: 58, height: 58, borderRadius: 29, borderWidth: 2 },
+  band: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 14, paddingVertical: 8, minHeight: BAND_TIGHT_HEIGHT },
+  bandPhone: { gap: 10, minHeight: BAND_PHONE_HEIGHT, paddingBottom: BAND_PHONE_HEIGHT - 58 },
+  ringPhone: { width: 36, height: 36, borderRadius: 18 },
+  back: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  ring: { width: 44, height: 44, borderRadius: 22, borderWidth: 2 },
   identity: { flex: 1, gap: 1 },
   tagSpace: { height: 27 },
 });

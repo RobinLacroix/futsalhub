@@ -1,5 +1,8 @@
 /**
- * Fiche joueur sur tablette, côté staff : tout sur un écran.
+ * Fiche joueur, côté staff et côté joueur : tout sur un écran de tablette, un
+ * court défilement sur téléphone. Le joueur n'a ni « Suivi » ni « Infos », qui
+ * sont des outils du staff (`staff`) ; sur téléphone, son
+ * profil est plus grand et son plan vient juste après.
  *
  * Le profil prend la place principale. Chaque brique résume une section de
  * `PlayerDetailView` et l'ouvre en entier au toucher (`onOpen`). Aucune donnée
@@ -26,9 +29,17 @@ export type DetailKey = 'performance' | 'matches' | 'attendance' | 'feedback' | 
 
 /** Largeur à partir de laquelle le profil et la colonne de droite se côtoient. */
 const TWO_COLUMNS = 860;
+/** En dessous : une colonne resserrée, sans le tableau du profil. */
+const PHONE = 560;
+/** Grande fenêtre (app iPad sur Mac) : les briques, plus hautes, montrent plus d'historique. */
+const ROOMY = 1300;
 const RECENT_MATCHES = 8;
+const RECENT_MATCHES_ROOMY = 14;
+const RECENT_MATCHES_PHONE = 6;
 const RECENT_FEEDBACK = 5;
 const RECENT_SESSIONS = 24;
+const RECENT_SESSIONS_ROOMY = 60;
+const RECENT_PAINS = 4;
 
 const shortDate = (iso: string) =>
   new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
@@ -108,53 +119,79 @@ export interface PlayerDashboardProps {
   teamNames: string[];
   accountLinked: boolean;
   planTile?: React.ReactNode;
+  staff: boolean;
   onOpen: (key: DetailKey) => void;
 }
 
 export function PlayerDashboard(props: PlayerDashboardProps) {
-  const { p, onOpen, planTile } = props;
+  const { p, onOpen, planTile, staff } = props;
   const [width, setWidth] = useState(0);
   const wide = width >= TWO_COLUMNS;
+  const roomy = width >= ROOMY;
+  const side = wide && { width: Math.min(400, Math.max(220, Math.round(width * 0.18))) };
+
+  const phone = width < PHONE;
+  /** À côté des douleurs : le plan pour le staff, les tests pour le joueur. */
+  const besidePain = staff ? planTile && <View style={styles.grow}>{planTile}</View> : <TestsTile {...props} />;
+
+  const infos = (
+    <DashboardTile
+      title="Infos"
+      summary="Contacts, équipes et compte joueur"
+      onPress={() => onOpen('infos')}
+      p={p}
+      style={styles.grow}
+    >
+      <Text variant="callout" tone="secondary" numberOfLines={2}>
+        {props.teamNames.join(', ') || 'Aucune équipe'}
+      </Text>
+      <Muted>{props.accountLinked ? 'Compte lié' : 'Compte non lié'}</Muted>
+    </DashboardTile>
+  );
 
   return (
     <ScrollView
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, phone && styles.contentPhone]}
       showsVerticalScrollIndicator={false}
     >
-      {width > 0 && (
+      {width === 0 ? null : phone ? (
         <>
-          <View style={wide ? styles.top : styles.stack}>
+          <ProfileCard {...props} phone />
+          {!staff && <View>{planTile}</View>}
+          <View style={styles.pairPhone}><AttendanceTile {...props} short /><FeedbackTile {...props} /></View>
+          <MatchesTile {...props} phone />
+          <View style={styles.pairPhone}>
+            <PainTile {...props} />
+            {besidePain}
+          </View>
+          {staff && <View style={styles.pairPhone}><EventsTile {...props} /><TestsTile {...props} />{infos}</View>}
+        </>
+      ) : (
+        <>
+          <View style={wide ? styles.top : [styles.stack, styles.fill]}>
             <ProfileCard {...props} />
-            <View style={wide ? styles.side : styles.stack}>
+            <View style={wide ? [styles.side, side] : styles.stack}>
               <View style={wide ? styles.sideHalf : styles.pair}>
-                <AttendanceTile {...props} />
-                <FeedbackTile {...props} />
+                <AttendanceTile {...props} roomy={roomy} />
+                <FeedbackTile {...props} roomy={roomy} />
               </View>
               <View style={wide ? styles.sideHalf : styles.pair}>
-                <PainTile {...props} />
-                {planTile && <View style={styles.grow}>{planTile}</View>}
+                <PainTile {...props} roomy={roomy} />
+                {besidePain}
               </View>
             </View>
           </View>
           <View style={wide ? styles.bottom : styles.stack}>
-            <MatchesTile {...props} />
-            <View style={wide ? styles.bottomTiles : styles.pair}>
-              <EventsTile {...props} />
-              <TestsTile {...props} />
-              <DashboardTile
-                title="Infos"
-                summary="Contacts, équipes et compte joueur"
-                onPress={() => onOpen('infos')}
-                p={p}
-                style={styles.grow}
-              >
-                <Text variant="callout" tone="secondary" numberOfLines={2}>
-                  {props.teamNames.join(', ') || 'Aucune équipe'}
-                </Text>
-                <Muted>{props.accountLinked ? 'Compte lié' : 'Compte non lié'}</Muted>
-              </DashboardTile>
-            </View>
+            <MatchesTile {...props} roomy={roomy} />
+            {!staff && <View style={wide && styles.flex}>{planTile}</View>}
+            {staff && (
+              <View style={wide ? styles.bottomTiles : styles.pair}>
+                <EventsTile {...props} />
+                <TestsTile {...props} />
+                {infos}
+              </View>
+            )}
           </View>
         </>
       )}
@@ -162,36 +199,43 @@ export function PlayerDashboard(props: PlayerDashboardProps) {
   );
 }
 
-function ProfileCard({ profile, profileLoading, isGoalkeeper, p, onOpen }: PlayerDashboardProps) {
+function ProfileCard({ profile, profileLoading, isGoalkeeper, p, staff, onOpen, phone = false }: PlayerDashboardProps & { phone?: boolean }) {
   // Le graphique porte ses propres boutons : la carte n'est pas un bouton pour
   // un lecteur d'écran, son titre l'est.
+  const title = (
+    <Pressable
+      onPress={() => onOpen('performance')}
+      accessibilityRole="button"
+      accessibilityLabel="Profil de performance, ouvrir le détail"
+      hitSlop={8}
+      style={styles.profileTitle}
+    >
+      <Text variant="callout" weight="700" numberOfLines={1}>Profil de performance</Text>
+      <Ionicons name="chevron-forward" size={13} color={p.text3} />
+    </Pressable>
+  );
   return (
     <Pressable
       accessible={false}
       onPress={() => onOpen('performance')}
-      style={[styles.tile, styles.profile, { backgroundColor: p.surface, borderColor: p.border }]}
+      style={[styles.tile, !phone && styles.profile, { backgroundColor: p.surface, borderColor: p.border }]}
     >
-      <Pressable
-        onPress={() => onOpen('performance')}
-        accessibilityRole="button"
-        accessibilityLabel="Profil de performance, ouvrir le détail"
-        hitSlop={8}
-      >
-        <TileHead title="Profil de performance" p={p} />
-      </Pressable>
-      {profileLoading ? (
-        <SkeletonList rows={5} />
-      ) : profile && profile.matchCount > 0 ? (
-        <PlayerPerformanceProfile data={profile} isGoalkeeper={isGoalkeeper} dashboard />
+      {!profileLoading && profile && profile.matchCount > 0 ? (
+        <PlayerPerformanceProfile data={profile} isGoalkeeper={isGoalkeeper} dashboard large={!staff} title={title} />
       ) : (
-        <Muted>Pas encore de données. Le profil se remplit à partir des matchs suivis en direct.</Muted>
+        <>
+          {title}
+          {profileLoading
+            ? <SkeletonList rows={5} />
+            : <Muted>Pas encore de données. Le profil se remplit à partir des matchs suivis en direct.</Muted>}
+        </>
       )}
     </Pressable>
   );
 }
 
-function AttendanceTile({ attendance: a, sessions, p, onOpen }: PlayerDashboardProps) {
-  const unexcused = a.unexcused > 0 ? `${a.unexcused} non prévenu${a.unexcused > 1 ? 's' : ''}` : undefined;
+function AttendanceTile({ attendance: a, sessions, p, onOpen, short = false, roomy = false }: PlayerDashboardProps & { short?: boolean; roomy?: boolean }) {
+  const unexcused = a.unexcused > 0 ? (short ? `${a.unexcused} non prév.` : `${a.unexcused} non prévenu${a.unexcused > 1 ? 's' : ''}`) : undefined;
   return (
     <DashboardTile
       title="Présence"
@@ -210,8 +254,8 @@ function AttendanceTile({ attendance: a, sessions, p, onOpen }: PlayerDashboardP
             <Muted>{`${a.attended} sur ${a.recorded}`}</Muted>
           </View>
           <View style={styles.dots}>
-            {sessions.slice(-RECENT_SESSIONS).map((s, i) => (
-              <View key={i} style={[styles.dot, { backgroundColor: sessionColor(s.status, p) }]} />
+            {sessions.slice(roomy ? -RECENT_SESSIONS_ROOMY : -RECENT_SESSIONS).map((s, i) => (
+              <View key={i} style={[styles.dot, roomy && styles.dotRoomy, { backgroundColor: sessionColor(s.status, p) }]} />
             ))}
           </View>
         </>
@@ -226,7 +270,7 @@ const FEEDBACK_KEYS = [
   { key: 'pleasure', label: 'Plaisir' },
 ] as const;
 
-function FeedbackTile({ feedbackRows, feedbackLoading, p, onOpen }: PlayerDashboardProps) {
+function FeedbackTile({ feedbackRows, feedbackLoading, p, onOpen, roomy = false }: PlayerDashboardProps & { roomy?: boolean }) {
   const recent = feedbackRows.slice(-RECENT_FEEDBACK);
   const lines = FEEDBACK_KEYS.map(({ key, label }) => {
     const values = recent.map((r) => r[key]).filter((v): v is number => v != null);
@@ -256,15 +300,23 @@ function FeedbackTile({ feedbackRows, feedbackLoading, p, onOpen }: PlayerDashbo
                 <Text variant="caption" tone="tertiary" numberOfLines={1}>{l.label}</Text>
               </View>
             ))}
+            {roomy && <Text style={styles.trioDate} />}
           </View>
-          <Muted>{`Dernière réponse le ${shortDate(last.date)}`}</Muted>
+          {roomy ? [...recent].reverse().map((r, i) => (
+            <View key={i} style={styles.trio}>
+              {FEEDBACK_KEYS.map(({ key }) => (
+                <Text key={key} variant="caption" tone="secondary" numeric style={styles.trioItem}>{r[key] ?? '—'}</Text>
+              ))}
+              <Text variant="caption" tone="tertiary" numberOfLines={1} style={styles.trioDate}>{shortDate(r.date)}</Text>
+            </View>
+          )) : <Muted>{`Dernière réponse le ${shortDate(last.date)}`}</Muted>}
         </>
       )}
     </DashboardTile>
   );
 }
 
-function PainTile({ painReports, p, onOpen }: PlayerDashboardProps) {
+function PainTile({ painReports, p, onOpen, roomy = false }: PlayerDashboardProps & { roomy?: boolean }) {
   const last = painReports[0];
   const zones = last ? last.zones.map((z) => zoneLabel(z.zone)).join(', ') : '';
   return (
@@ -278,7 +330,12 @@ function PainTile({ painReports, p, onOpen }: PlayerDashboardProps) {
     >
       {last ? (
         <>
-          <Line label={zones} value={`${last.max_intensity}/10`} color={INTENSITY_COLORS[last.max_intensity]} />
+          {painReports.slice(0, roomy ? RECENT_PAINS : 1).map((r) => (
+            <View key={r.report_group}>
+              <Line label={r.zones.map((z) => zoneLabel(z.zone)).join(', ')} value={`${r.max_intensity}/10`} color={INTENSITY_COLORS[r.max_intensity]} />
+              {roomy && <Muted>{shortDate(r.reported_at)}</Muted>}
+            </View>
+          ))}
           <Muted>{`${painReports.length} signalement${painReports.length > 1 ? 's' : ''}`}</Muted>
         </>
       ) : (
@@ -288,8 +345,9 @@ function PainTile({ painReports, p, onOpen }: PlayerDashboardProps) {
   );
 }
 
-function MatchesTile({ matches, ratingByMatch, p, onOpen }: PlayerDashboardProps) {
-  const recent = Array.isArray(matches) ? matches.slice(0, RECENT_MATCHES).reverse() : [];
+function MatchesTile({ matches, ratingByMatch, p, onOpen, phone = false, roomy = false }: PlayerDashboardProps & { phone?: boolean; roomy?: boolean }) {
+  const count = phone ? RECENT_MATCHES_PHONE : roomy ? RECENT_MATCHES_ROOMY : RECENT_MATCHES;
+  const recent = Array.isArray(matches) ? matches.slice(0, count).reverse() : [];
   // Un gardien n'a pas de note : pas de barres vides.
   const rated = recent.some((m) => ratingByMatch.has(m.matchId));
   return (
@@ -299,7 +357,7 @@ function MatchesTile({ matches, ratingByMatch, p, onOpen }: PlayerDashboardProps
       summary={recent.length > 0 ? `${recent.length} derniers matchs` : 'Aucun match'}
       onPress={() => onOpen('matches')}
       p={p}
-      style={styles.matches}
+      style={phone ? undefined : styles.matches}
     >
       {matches === null ? (
         <Muted>Chargement…</Muted>
@@ -396,10 +454,15 @@ function TestsTile({ playerId, p, onOpen }: PlayerDashboardProps) {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  fill: { flexGrow: 1 },
+  profileTitle: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   content: { flexGrow: 1, padding: 10, gap: 10 },
 
+  contentPhone: { padding: 8, gap: 8, paddingBottom: 12 },
+  pairPhone: { flexDirection: 'row', gap: 8 },
+
   top: { flexDirection: 'row', flexGrow: 1, gap: 10 },
-  side: { width: 220, gap: 10 },
+  side: { gap: 10 },
   sideHalf: { flexGrow: 1, gap: 10 },
   bottom: { flexDirection: 'row', gap: 10 },
   bottomTiles: { flex: 1, flexDirection: 'row', gap: 10 },
@@ -407,7 +470,8 @@ const styles = StyleSheet.create({
   pair: { flexDirection: 'row', gap: 10 },
 
   tile: { borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingVertical: 10, gap: 6 },
-  grow: { flexGrow: 1, flexBasis: 130 },
+  // `flexShrink` et `minWidth` : à trois sur un téléphone, les briques se serrent au lieu de déborder.
+  grow: { flexGrow: 1, flexShrink: 1, flexBasis: 130, minWidth: 0 },
   profile: { flexGrow: 1, flexShrink: 1 },
   matches: { flex: 1 },
   tileHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
@@ -417,8 +481,10 @@ const styles = StyleSheet.create({
   baseline: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
   dots: { flexDirection: 'row', flexWrap: 'wrap', gap: 3 },
   dot: { width: 10, height: 10, borderRadius: 3 },
+  dotRoomy: { width: 16, height: 16, borderRadius: 4 },
   trio: { flexDirection: 'row' },
   trioItem: { flex: 1 },
+  trioDate: { width: 56, textAlign: 'right' },
 
   matchRow: { flexDirection: 'row', gap: 6 },
   match: { flex: 1, alignItems: 'center', maxWidth: 80 },

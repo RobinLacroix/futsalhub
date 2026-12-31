@@ -24,11 +24,14 @@ export function useSplit(): { key: keyof GoalSplit; label: string; color: string
   }));
 }
 
-export function GoalTypesLegend({ matches }: { matches: MatchRow[] }) {
+/** Téléphone : la légende tient sur une ligne. */
+const SHORT_LABELS: Partial<Record<keyof GoalSplit, string>> = { superiority: 'Sup.', unknown: 'Inconnu' };
+
+export function GoalTypesLegend({ matches, short = false }: { matches: MatchRow[]; short?: boolean }) {
   const present = useSplit().filter(({ key }) => matches.some((m) => m.scoredByType[key] + m.concededByType[key] > 0));
   return (
     <View style={styles.legend}>
-      {present.map((t) => <LegendItem key={t.key} color={t.color} label={t.label} />)}
+      {present.map((t) => <LegendItem key={t.key} color={t.color} label={(short && SHORT_LABELS[t.key]) || t.label} />)}
     </View>
   );
 }

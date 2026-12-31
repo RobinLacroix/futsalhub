@@ -87,7 +87,7 @@ export default function PlayerTabsLayout() {
         options={{
           title: 'Ma fiche',
           tabBarLabel: 'Ma fiche',
-          // Effacé par MyPlanPanel une fois le plan réellement affiché, pas au simple passage.
+          // Effacé par MyPlanCard une fois le plan réellement ouvert, pas au simple passage.
           tabBarBadge: (counts.plan_shared ?? 0) + (counts.plan_review_due ?? 0) || undefined,
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons name={focused ? 'person' : 'person-outline'} size={size} color={color} />
