@@ -78,7 +78,7 @@ export interface PlayerTestsSectionProps {
   p: FMPalette;
 }
 
-export function PlayerTestsSection({ playerId, showSquadReference, p }: PlayerTestsSectionProps) {
+export function usePlayerTests(playerId: string, showSquadReference: boolean) {
   const [series, setSeries] = useState<PlayerTestSeries[]>([]);
   const [squad, setSquad] = useState<Map<string, SquadReference>>(new Map());
   const [loading, setLoading] = useState(true);
@@ -149,6 +149,12 @@ export function PlayerTestsSection({ playerId, showSquadReference, p }: PlayerTe
       cancelled = true;
     };
   }, [playerId, showSquadReference]);
+
+  return { series, squad, loading };
+}
+
+export function PlayerTestsSection({ playerId, showSquadReference, p }: PlayerTestsSectionProps) {
+  const { series, squad, loading } = usePlayerTests(playerId, showSquadReference);
 
   if (loading) return <SkeletonList rows={3} />;
 

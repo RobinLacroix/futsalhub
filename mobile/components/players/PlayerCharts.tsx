@@ -236,7 +236,7 @@ export function FeedbackLineChart({
  * indistinguable en deutéranopie : elle ne portait donc aucune information pour
  * environ 8 % du public visé.
  */
-function ratingColor(rating: number, p: FMPalette): string {
+export function ratingColor(rating: number, p: FMPalette): string {
   if (rating >= 6) return p.positive;
   if (rating >= 4.5) return p.neutral;
   return p.negative;

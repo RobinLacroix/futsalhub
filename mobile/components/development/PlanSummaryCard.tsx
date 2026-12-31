@@ -5,10 +5,10 @@ import { format } from 'date-fns';
 import { Button, EmptyState, SkeletonList, Text } from '../ui';
 import { currentCycle, getPlayerPlan, getTeamCycles, type DevelopmentCycle, type StaffPlan } from '../../lib/services/developmentPlans';
 import { usePlayerRouteBase } from '../players/PlayerLink';
+import { DashboardTile } from '../players/PlayerDashboard';
+import type { FMPalette } from '../players/fmPalette';
 
-export function PlanSummaryCard({ playerId, playerName, teamId }: { playerId: string; playerName: string; teamId: string }) {
-  const router = useRouter();
-  const base = usePlayerRouteBase();
+function usePlanSummary(playerId: string, teamId: string) {
   const [cycle, setCycle] = useState<DevelopmentCycle | null>(null);
   const [plan, setPlan] = useState<StaffPlan | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -25,6 +25,44 @@ export function PlanSummaryCard({ playerId, playerName, teamId }: { playerId: st
   }, [playerId, teamId]);
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
+  return { cycle, plan, state, load };
+}
+
+interface PlanSummaryProps { playerId: string; playerName: string; teamId: string }
+
+/** Même contenu en brique du tableau de bord tablette : elle ouvre le plan lui-même. */
+export function PlanSummaryTile({ playerId, playerName, teamId, p }: PlanSummaryProps & { p: FMPalette }) {
+  const router = useRouter();
+  const base = usePlayerRouteBase();
+  const { cycle, plan, state, load } = usePlanSummary(playerId, teamId);
+  const role = plan ? plan.role_title || 'Rôle à définir' : null;
+  const text =
+    state === 'loading' ? 'Chargement…'
+    : state === 'error' ? 'Le plan ne se charge pas, toucher pour réessayer'
+    : !cycle ? 'Aucun cycle en cours'
+    : role ?? 'Aucun plan sur ce cycle';
+
+  const open = () => {
+    if (state === 'loading') return;
+    if (state === 'error') void load();
+    else if (!cycle) router.push(`${base}/cycle`);
+    else router.push({ pathname: `${base}/plan`, params: { playerId, cycleId: cycle.id, name: playerName } });
+  };
+
+  return (
+    <DashboardTile title="Plan individuel" summary={text} onPress={open} p={p} style={{ flexGrow: 1 }}>
+      <Text variant="callout" weight={role ? '700' : undefined} tone={role ? 'primary' : 'tertiary'} numberOfLines={2}>{text}</Text>
+      {plan?.objectives.slice(0, 2).map((o) => (
+        <Text key={o.id} variant="caption" tone="secondary" numberOfLines={1}>Axe {o.position} : {o.title || 'à compléter'}</Text>
+      ))}
+    </DashboardTile>
+  );
+}
+
+export function PlanSummaryCard({ playerId, playerName, teamId }: PlanSummaryProps) {
+  const router = useRouter();
+  const base = usePlayerRouteBase();
+  const { cycle, plan, state, load } = usePlanSummary(playerId, teamId);
 
   if (state === 'loading') return <SkeletonList rows={2} />;
   if (state === 'error') {

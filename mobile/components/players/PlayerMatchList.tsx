@@ -88,7 +88,7 @@ export function PlayerMatchList({ playerId, teamId, filter, season }: PlayerMatc
   );
 }
 
-function MatchRow({ match: m, first }: { match: PlayerMatchStat; first: boolean }) {
+export function MatchRow({ match: m, first }: { match: PlayerMatchStat; first: boolean }) {
   const { theme } = useTheme();
   const c = theme.colors;
   const detail = formatLiveDetail(m);

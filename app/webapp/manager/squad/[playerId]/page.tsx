@@ -2,7 +2,6 @@
 
 import { useState, useEffect, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
-import Link from 'next/link';
 import { PlayerBackLink } from '../../../components/PlayerLink';
 import { PlayerSwitcher, usePlayerSwitch, type PlayerSwitch } from '../../../components/PlayerSwitcher';
 import { format } from 'date-fns';
@@ -55,36 +54,12 @@ import {
   Legend,
   ResponsiveContainer,
 } from 'recharts';
-import PlayerPerformanceProfile, { type ProfileColors } from '../../../components/PlayerPerformanceProfile';
-
-// ─── Design tokens (FM light theme) ────────────────────────────────────────
-const T = {
-  pageBg:     '#EEF0F5',
-  cardBg:     '#FFFFFF',
-  border:     '#DDE1EA',
-  text:       '#1A2332',
-  textMuted:  '#697585',
-  accent:     '#3B82F6',
-  accentAmber:'#FFB020',
-};
-
-const PROFILE_COLORS: ProfileColors = {
-  surface: T.cardBg, track: T.pageBg, border: T.border, text: T.text, textMuted: T.textMuted, accent: T.accent,
-  tones: {
-    low: '#DC2626', mid: '#F59E0B', good: '#16A34A', elite: '#2563EB',
-    Finition: '#2563EB', But: '#2563EB', Création: '#A855F7', Ballon: '#0D9488', Impact: '#F59E0B',
-  },
-};
-
-type TrainingSessionStatus = 'present' | 'late' | 'absent' | 'injured' | 'not_recorded';
-
-const SESSION_COLORS: Record<TrainingSessionStatus, string> = {
-  present:      '#16a34a',
-  late:         '#f59e0b',
-  absent:       '#dc2626',
-  injured:      '#7c3aed',
-  not_recorded: '#DDE1EA',
-};
+import PlayerPerformanceProfile from '../../../components/PlayerPerformanceProfile';
+import { PlayerTestsPanel } from '../../../player/profile/PlayerTestsPanel';
+import { useTheme } from '../../../contexts/ThemeContext';
+import { getPlayerMatchStats } from '@/lib/services/playerMatchStatsService';
+import { DetailDialog, MatchTable, PlayerDashboard, type DetailKey, type MatchesState } from './PlayerDashboard';
+import { PROFILE_COLORS, SESSION_COLORS, T, ratingColor, type TrainingSessionStatus } from './playerTheme';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -99,15 +74,6 @@ function calcAge(birthDate: string): number {
 
 function isGoalkeeper(position?: string): boolean {
   return (position ?? '').toLowerCase().startsWith('gardien');
-}
-
-// Couleur d'une note /10 : rouge sous 5, gris autour de 5, vert au-dessus.
-function ratingColor(rating: number): string {
-  if (rating >= 6.5) return '#059669';
-  if (rating >= 5.5) return '#16A34A';
-  if (rating > 4.5)  return '#697585';
-  if (rating > 3.5)  return '#F97316';
-  return '#DC2626';
 }
 
 type CalendarSession = { date: string; status: TrainingSessionStatus; isOtherTeam: boolean; isConvoked: boolean; teamName: string | null };
@@ -145,40 +111,33 @@ function useMatchTypeFilter() {
 }
 
 /** Bandeau de la fiche. Affiché dès le chargement quand on passe d'un joueur à l'autre. */
-function PlayerBand({ badge, lastName, firstName, playerSwitch, children }: {
+function PlayerBand({ badge, lastName, firstName, playerSwitch, meta, children }: {
   badge?: ReactNode;
   lastName: string;
   firstName: string;
   playerSwitch: PlayerSwitch | null;
+  /** Ligne sous le nom : poste, âge, pied. */
+  meta?: ReactNode;
+  /** À droite : chiffres clés et filtre. */
   children?: ReactNode;
 }) {
   return (
-    <div className="rounded-xl overflow-hidden mb-6" style={{ background: '#1B2F52', boxShadow: '0 2px 12px rgba(0,0,0,0.15)' }}>
-      <div className="flex flex-col md:flex-row items-center md:items-stretch">
-        {/* Number badge */}
-        <div className="md:w-28 flex items-center justify-center p-6 md:border-r" style={{ borderColor: 'rgba(255,255,255,0.1)' }}>
-          <div
-            className="w-16 h-16 rounded-full flex items-center justify-center text-2xl font-black border-4"
-            style={{ color: '#fff', borderColor: 'rgba(255,255,255,0.35)', background: 'rgba(255,255,255,0.08)' }}
-          >
-            {badge}
-          </div>
-        </div>
-
-        {/* Name + position */}
-        <div className="flex-1 px-6 py-5 flex flex-col md:flex-row items-center gap-1 md:gap-3 text-center md:text-left">
-          {playerSwitch && <PlayerSwitcher {...playerSwitch} />}
-          <div>
-            <p className="text-2xl font-black text-white tracking-wide leading-none">
-              {lastName.toUpperCase()}
-            </p>
-            <p className="text-base font-medium mt-1" style={{ color: 'rgba(255,255,255,0.65)' }}>
-              {firstName}
-            </p>
-          </div>
-        </div>
-        {children}
+    <div className="rounded-xl mb-2.5 px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-3 lg:min-h-[88px]" style={{ background: '#1B2F52' }}>
+      <div
+        className="w-14 h-14 shrink-0 rounded-full flex items-center justify-center text-xl font-black border-[3px] text-white"
+        style={{ borderColor: 'rgba(255,255,255,0.35)', background: 'rgba(255,255,255,0.08)' }}
+      >
+        {badge}
       </div>
+      {playerSwitch && <PlayerSwitcher {...playerSwitch} />}
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-xl font-black text-white tracking-wide leading-tight">
+          {lastName.toUpperCase()}
+          <span className="ml-2 text-base font-medium" style={{ color: 'rgba(255,255,255,0.65)' }}>{firstName}</span>
+        </p>
+        {meta}
+      </div>
+      {children}
     </div>
   );
 }
@@ -192,7 +151,8 @@ export default function PlayerProfilePage() {
 }
 
 function PlayerProfile({ playerId }: { playerId: string }) {
-  const { activeTeam } = useActiveTeam();
+  const { activeTeam, canEditActiveTeam } = useActiveTeam();
+  const { theme } = useTheme();
   const { activeSeason } = useActiveSeasonContext();
   const { club } = useUserClub();
   const playerSwitch = usePlayerSwitch(playerId, activeTeam?.id);
@@ -243,7 +203,7 @@ function PlayerProfile({ playerId }: { playerId: string }) {
   const [radarLoading, setRadarLoading] = useState(false);
 
   // Courbe d'évolution de la note data (Volet B) sur les matchs de la saison/filtre.
-  const [ratingSeries, setRatingSeries] = useState<{ date: string; rating: number }[]>([]);
+  const [ratingSeries, setRatingSeries] = useState<{ matchId: string; date: string; rating: number }[]>([]);
   const ratingAvg = ratingSeries.length > 0
     ? ratingSeries.reduce((s, r) => s + r.rating, 0) / ratingSeries.length
     : null;
@@ -251,6 +211,10 @@ function PlayerProfile({ playerId }: { playerId: string }) {
   // Note staff (Volet C), staff-only : superposée au graphe Auto-évaluation via
   // match_id (pas de courbe séparée). Clé = match_id.
   const [coachNoteByMatch, setCoachNoteByMatch] = useState<Record<string, number>>({});
+
+  const [matches, setMatches] = useState<MatchesState>(null);
+  /** Section ouverte dans le panneau de détail. */
+  const [detail, setDetail] = useState<DetailKey | null>(null);
 
   const [linkCode, setLinkCode] = useState<string | null>(null);
   const [linkCodeLoading, setLinkCodeLoading] = useState(false);
@@ -348,6 +312,17 @@ function PlayerProfile({ playerId }: { playerId: string }) {
     loadRadar();
   }, [playerId, activeTeam, matchTypeFilter, activeSeason]);
 
+  // ── Match par match ───────────────────────────────────────────────────────
+  useEffect(() => {
+    if (!activeTeam) return;
+    let cancelled = false;
+    setMatches(null);
+    getPlayerMatchStats(playerId, activeTeam.id, matchTypeFilter, activeSeason)
+      .then(rows => { if (!cancelled) setMatches(rows); })
+      .catch(() => { if (!cancelled) setMatches('error'); });
+    return () => { cancelled = true; };
+  }, [playerId, activeTeam, matchTypeFilter, activeSeason]);
+
   // ── Courbe note data (Volet B) ────────────────────────────────────────────
   useEffect(() => {
     const loadRatingSeries = async () => {
@@ -362,7 +337,7 @@ function PlayerProfile({ playerId }: { playerId: string }) {
         const series = rows
           .filter(r => r.player_id === playerId)
           .sort((a, b) => new Date(a.match_date).getTime() - new Date(b.match_date).getTime())
-          .map(r => ({ date: r.match_date, rating: r.rating }));
+          .map(r => ({ matchId: r.match_id, date: r.match_date, rating: r.rating }));
         setRatingSeries(series);
       } catch {
         setRatingSeries([]);
@@ -485,7 +460,7 @@ function PlayerProfile({ playerId }: { playerId: string }) {
     // Le bandeau reste en place : on enchaîne les joueurs sans attendre les données.
     return (
       <div className="p-0 w-full" style={{ background: T.pageBg }}>
-        <PlayerBackLink className="inline-flex items-center gap-2 mb-6 text-sm font-medium" style={{ color: T.accent }} />
+        <PlayerBackLink className="inline-flex items-center gap-2 mb-2 text-sm font-medium" style={{ color: T.accent }} />
         <PlayerBand
           lastName={playerSwitch.current.last_name}
           firstName={playerSwitch.current.first_name}
@@ -540,76 +515,15 @@ function PlayerProfile({ playerId }: { playerId: string }) {
   // Match VND bar
   const totalMatches = stats ? stats.victories + stats.draws + stats.defeats : 0;
 
-  // ── Render ────────────────────────────────────────────────────────────────
+  const ratingByMatch = new Map(ratingSeries.map(r => [r.matchId, r.rating] as const));
+  const winPct = totalMatches > 0 ? Math.round((stats!.victories / totalMatches) * 100) : null;
+  const shows = (...keys: DetailKey[]) => detail !== null && keys.includes(detail);
 
-  return (
-    <div className="p-0 w-full" style={{ background: T.pageBg }}>
-
-      {/* Back link */}
-      <PlayerBackLink className="inline-flex items-center gap-2 mb-6 text-sm font-medium" style={{ color: T.accent }} />
-      <Link
-        href={`/webapp/manager/squad/${player.id}/plan`}
-        className="ml-6 inline-flex items-center gap-2 mb-6 text-sm font-medium"
-        style={{ color: T.accent }}
-      >
-        Plan individuel
-      </Link>
-
-      {/* ── Player card (FM style header) ─────────────────────────────── */}
-      <PlayerBand
-        badge={player.number ?? <User className="h-7 w-7 text-slate-300" />}
-        lastName={player.last_name}
-        firstName={player.first_name}
-        playerSwitch={playerSwitch}
-      >
-          {/* Right meta */}
-          <div className="flex flex-row md:flex-col items-center justify-center gap-3 px-6 py-5">
-            {/* Position badge */}
-            {(() => {
-              const POSITION_MAP: Record<string, { abbr: string; color: string }> = {
-                Gardien:   { abbr: 'GB',  color: '#d97706' },
-                Ailier:    { abbr: 'AIL', color: '#2563eb' },
-                Meneur:    { abbr: 'MEN', color: '#059669' },
-                Pivot:     { abbr: 'PIV', color: '#ea580c' },
-              };
-              const key = Object.keys(POSITION_MAP).find(k =>
-                (player.position || '').toLowerCase().startsWith(k.toLowerCase())
-              );
-              const pos = key ? POSITION_MAP[key] : { abbr: (player.position || '?').slice(0, 3).toUpperCase(), color: '#64748b' };
-              return (
-                <span
-                  className="px-3 py-1 rounded-full text-sm font-bold text-white"
-                  style={{ background: pos.color }}
-                >
-                  {pos.abbr}
-                </span>
-              );
-            })()}
-            <p className="text-sm font-medium" style={{ color: 'rgba(255,255,255,0.7)' }}>
-              {player.birth_date ? `${calcAge(player.birth_date)} ans · ` : ''}{strongFootLabel(player.strong_foot)}
-            </p>
-          </div>
-      </PlayerBand>
-
-      {/* ── Match type filter tabs ─────────────────────────────────────── */}
-      <div className="mb-6 flex items-center gap-1 p-1 rounded-lg w-fit" style={{ background: T.cardBg, border: `1px solid ${T.border}` }}>
-        {MATCH_TYPE_TABS.map(tab => (
-          <button
-            key={tab.value}
-            type="button"
-            onClick={() => setMatchTypeFilter(tab.value)}
-            className="px-4 py-2 rounded-md text-sm font-medium transition-all"
-            style={
-              matchTypeFilter === tab.value
-                ? { background: T.accent, color: '#fff' }
-                : { color: T.textMuted, background: 'transparent' }
-            }
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
+  // Sections complètes : seule celle de la brique ouverte est montée, dans le panneau.
+  const sections = (
+    <div className="flex flex-col gap-5">
+      {shows('performance') && (
+        <>
       {/* ── Stats hero bar ─────────────────────────────────────────────── */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
         {[
@@ -634,7 +548,7 @@ function PlayerProfile({ playerId }: { playerId: string }) {
 
       {/* VND progress bar */}
       {totalMatches > 0 && (
-        <div className="mb-6 rounded-xl overflow-hidden" style={{ background: T.cardBg, border: `1px solid ${T.border}` }}>
+        <div className="mb-4 rounded-xl overflow-hidden" style={{ background: T.cardBg, border: `1px solid ${T.border}` }}>
           <div className="flex h-8 rounded-xl overflow-hidden">
             {(stats?.victories ?? 0) > 0 && (
               <div
@@ -668,7 +582,7 @@ function PlayerProfile({ playerId }: { playerId: string }) {
       )}
 
       {/* ── Stats de performance (vraies valeurs) ─────────────────────── */}
-      <div className="rounded-xl overflow-hidden mb-6" style={{ background: T.cardBg, border: `1px solid ${T.border}`, boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
+      <div className="rounded-xl overflow-hidden mb-4 last:mb-0" style={{ background: T.cardBg, border: `1px solid ${T.border}`, boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
         <div className="p-4 border-b flex items-center gap-2" style={{ borderColor: T.border, background: '#F8F9FB' }}>
           <BarChart2 className="h-5 w-5" style={{ color: T.accent }} />
           <div>
@@ -703,9 +617,13 @@ function PlayerProfile({ playerId }: { playerId: string }) {
           )}
         </div>
       </div>
+        </>
+      )}
 
+      {shows('attendance') && (
+        <>
       {/* ── Présence aux séances (style mobile) ───────────────────────── */}
-      <div className="rounded-xl overflow-hidden mb-6" style={{ background: T.cardBg, border: `1px solid ${T.border}`, boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
+      <div className="rounded-xl overflow-hidden mb-4 last:mb-0" style={{ background: T.cardBg, border: `1px solid ${T.border}`, boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
         <div className="p-4 border-b" style={{ borderColor: T.border, background: '#F8F9FB' }}>
           <h3 className="text-lg font-semibold flex items-center gap-2" style={{ color: T.text }}>
             <Activity className="h-5 w-5" style={{ color: T.accent }} />
@@ -812,10 +730,26 @@ function PlayerProfile({ playerId }: { playerId: string }) {
           </div>
         </div>
       </div>
+        </>
+      )}
+
+      {shows('matches') && (
+        <div className="rounded-xl px-5 py-3" style={{ background: T.cardBg, border: `1px solid ${T.border}` }}>
+          <h3 className="mb-1 text-lg font-semibold">Match par match</h3>
+          <MatchTable matches={matches} ratingByMatch={ratingByMatch} />
+        </div>
+      )}
+
+      {shows('tests') && (
+        // Ce panneau suit le thème de l'application : son fond aussi.
+        <div className="rounded-xl px-5 py-2" style={{ background: theme.colors.bg.surface, border: `1px solid ${theme.colors.border.subtle}` }}>
+          <PlayerTestsPanel playerId={playerId} showSquadReference />
+        </div>
+      )}
 
       {/* ── Note data — Évolution (Volet B) ────────────────────────────── */}
-      {!isGoalkeeper(player?.position) && (
-        <div className="rounded-xl overflow-hidden mb-6" style={{ background: T.cardBg, border: `1px solid ${T.border}`, boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
+      {shows('performance', 'matches') && !isGK && (
+        <div className="rounded-xl overflow-hidden mb-4 last:mb-0" style={{ background: T.cardBg, border: `1px solid ${T.border}`, boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
           <div className="p-4 border-b flex flex-wrap items-center gap-3 justify-between" style={{ borderColor: T.border, background: '#F8F9FB' }}>
             <h3 className="text-lg font-semibold" style={{ color: T.text }}>Note de match — Évolution</h3>
             {ratingAvg != null && (
@@ -864,8 +798,10 @@ function PlayerProfile({ playerId }: { playerId: string }) {
         </div>
       )}
 
+      {shows('feedback') && (
+        <>
       {/* ── Feedback questionnaire line chart ──────────────────────────── */}
-      <div className="rounded-xl overflow-hidden mb-6" style={{ background: T.cardBg, border: `1px solid ${T.border}`, boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
+      <div className="rounded-xl overflow-hidden mb-4 last:mb-0" style={{ background: T.cardBg, border: `1px solid ${T.border}`, boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
         <div className="p-4 border-b flex flex-wrap items-center gap-3" style={{ borderColor: T.border, background: '#F8F9FB' }}>
           <h3 className="text-lg font-semibold" style={{ color: T.text }}>Questionnaire — Évolution</h3>
           <select
@@ -945,9 +881,13 @@ function PlayerProfile({ playerId }: { playerId: string }) {
           )}
         </div>
       </div>
+        </>
+      )}
 
+      {shows('infos') && (
+        <>
       {/* ── Team management ────────────────────────────────────────────── */}
-      <div className="rounded-xl overflow-hidden mb-6" style={{ background: T.cardBg, border: `1px solid ${T.border}`, boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
+      <div className="rounded-xl overflow-hidden mb-4 last:mb-0" style={{ background: T.cardBg, border: `1px solid ${T.border}`, boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
         <div className="p-4 border-b" style={{ borderColor: T.border, background: '#F8F9FB' }}>
           <h3 className="text-lg font-semibold flex items-center gap-2" style={{ color: T.text }}>
             <Users className="h-5 w-5" style={{ color: T.accent }} />
@@ -1028,7 +968,7 @@ function PlayerProfile({ playerId }: { playerId: string }) {
       </div>
 
       {/* ── Link code ───────────────────────────────────────────────────── */}
-      <div className="rounded-xl overflow-hidden mb-6" style={{ background: T.cardBg, border: `1px solid ${T.border}`, boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
+      <div className="rounded-xl overflow-hidden mb-4 last:mb-0" style={{ background: T.cardBg, border: `1px solid ${T.border}`, boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
         <div className="p-4 border-b" style={{ borderColor: T.border, background: '#F8F9FB' }}>
           <h3 className="text-lg font-semibold flex items-center gap-2" style={{ color: T.text }}>
             <Link2 className="h-5 w-5" style={{ color: T.accent }} />
@@ -1116,7 +1056,11 @@ function PlayerProfile({ playerId }: { playerId: string }) {
           )}
         </div>
       </div>
+        </>
+      )}
 
+      {shows('pain') && (
+        <>
       {/* ── Suivi des douleurs ─────────────────────────────────────────── */}
       <div className="rounded-xl overflow-hidden" style={{ background: T.cardBg, border: `1px solid ${T.border}`, boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
         <div className="p-4 border-b flex items-center justify-between" style={{ borderColor: T.border, background: '#F8F9FB' }}>
@@ -1180,7 +1124,11 @@ function PlayerProfile({ playerId }: { playerId: string }) {
           )}
         </div>
       </div>
+        </>
+      )}
 
+      {shows('events') && (
+        <>
       {/* ── Events ─────────────────────────────────────────────────────── */}
       <div className="rounded-xl overflow-hidden" style={{ background: T.cardBg, border: `1px solid ${T.border}`, boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
         <div className="p-4 border-b flex items-center justify-between" style={{ borderColor: T.border, background: '#F8F9FB' }}>
@@ -1294,11 +1242,13 @@ function PlayerProfile({ playerId }: { playerId: string }) {
                   <div className="flex-shrink-0 mt-0.5">
                     {ev.event_type === 'interview'  && <MessageSquare className="h-5 w-5" style={{ color: T.accent }} />}
                     {ev.event_type === 'injury'     && <Stethoscope className="h-5 w-5 text-red-600" />}
+                    {ev.event_type === 'feedback'   && <MessageSquare className="h-5 w-5" style={{ color: T.textMuted }} />}
                     {ev.event_type === 'suspension' && <Ban className="h-5 w-5" style={{ color: T.accentAmber }} />}
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="font-medium text-sm" style={{ color: T.text }}>
                       {ev.event_type === 'interview'  && 'Entretien individuel'}
+                      {ev.event_type === 'feedback'   && 'Commentaire'}
                       {ev.event_type === 'injury'     && `Blessure${ev.injury_type ? ` - ${ev.injury_type}` : ''}`}
                       {ev.event_type === 'suspension' && `Suspension - ${ev.matches_suspended} match${ev.matches_suspended && ev.matches_suspended > 1 ? 's' : ''}`}
                     </p>
@@ -1327,6 +1277,114 @@ function PlayerProfile({ playerId }: { playerId: string }) {
           )}
         </div>
       </div>
+        </>
+      )}
+    </div>
+  );
+
+  // ── Render ────────────────────────────────────────────────────────────────
+
+  return (
+    <div className="p-0 w-full">
+      <PlayerBackLink className="inline-flex items-center gap-2 mb-2 text-sm font-medium" style={{ color: T.accent }} />
+
+      <PlayerBand
+        badge={player.number ?? <User className="h-7 w-7 text-slate-300" />}
+        lastName={player.last_name}
+        firstName={player.first_name}
+        playerSwitch={playerSwitch}
+        meta={
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+          {/* Position badge */}
+          {(() => {
+            const POSITION_MAP: Record<string, { abbr: string; color: string }> = {
+              Gardien:   { abbr: 'GB',  color: '#d97706' },
+              Ailier:    { abbr: 'AIL', color: '#2563eb' },
+              Meneur:    { abbr: 'MEN', color: '#059669' },
+              Pivot:     { abbr: 'PIV', color: '#ea580c' },
+            };
+            const key = Object.keys(POSITION_MAP).find(k =>
+              (player.position || '').toLowerCase().startsWith(k.toLowerCase())
+            );
+            const pos = key ? POSITION_MAP[key] : { abbr: (player.position || '?').slice(0, 3).toUpperCase(), color: '#64748b' };
+            return (
+              <span
+                className="px-2 py-0.5 rounded-full text-xs font-bold text-white"
+                style={{ background: pos.color }}
+              >
+                {pos.abbr}
+              </span>
+            );
+          })()}
+          <span className="text-sm font-medium" style={{ color: 'rgba(255,255,255,0.7)' }}>
+            {player.birth_date ? `${calcAge(player.birth_date)} ans · ` : ''}{strongFootLabel(player.strong_foot)}
+          </span>
+            {player.status && player.status !== 'Actif' && player.status !== 'active' && (
+              <span className="rounded-full px-2 py-0.5 text-xs font-bold" style={{ border: '1px solid #FBBF24', color: '#FBBF24' }}>
+                {player.status}
+              </span>
+            )}
+          </div>
+        }
+      >
+        <div className="flex flex-col items-start gap-1.5 lg:items-end">
+          <dl className="m-0 flex gap-4">
+            {[
+              { label: 'Matchs', value: stats?.matches_played },
+              { label: 'Buts', value: stats?.goals },
+              { label: 'Passes déc.', value: stats?.assists },
+              { label: 'MVP', value: stats?.mvp_count },
+              { label: 'Victoires', value: winPct === null ? undefined : `${winPct} %` },
+            ].map(kpi => (
+              <div key={kpi.label} className="flex flex-col-reverse text-center">
+                <dt className="text-xs" style={{ color: 'rgba(255,255,255,0.65)' }}>{kpi.label}</dt>
+                <dd className="m-0 text-lg font-bold leading-tight text-white tabular-nums">{kpi.value ?? '—'}</dd>
+              </div>
+            ))}
+          </dl>
+          <div role="group" aria-label="Compétition" className="flex flex-wrap gap-1">
+            {MATCH_TYPE_TABS.map(tab => {
+              const active = matchTypeFilter === tab.value;
+              return (
+                <button
+                  key={tab.value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setMatchTypeFilter(tab.value)}
+                  className="rounded-full px-3 py-1 text-xs font-semibold transition-colors"
+                  style={{ background: active ? '#2563EB' : 'rgba(255,255,255,0.1)', color: active ? '#fff' : 'rgba(255,255,255,0.75)' }}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </PlayerBand>
+
+      <PlayerDashboard
+        playerId={playerId}
+        planTeamId={canEditActiveTeam ? activeTeam.id : undefined}
+        isGoalkeeper={isGK}
+        profile={radarData}
+        profileLoading={radarLoading}
+        matches={matches}
+        ratingByMatch={ratingByMatch}
+        attendance={{ pct: attPct, attended: attendedCount, recorded: recordedCount }}
+        sessions={countedSessions}
+        feedbackRows={feedbackHistory}
+        painReports={painReports}
+        events={events}
+        teamNames={clubTeams.filter(t => playerTeamIds.includes(t.id)).map(t => t.name)}
+        accountLinked={!!player.user_id}
+        onOpen={setDetail}
+      />
+
+      {detail && (
+        <DetailDialog title={`${player.first_name} ${player.last_name}`} onClose={() => setDetail(null)}>
+          {sections}
+        </DetailDialog>
+      )}
     </div>
   );
 }

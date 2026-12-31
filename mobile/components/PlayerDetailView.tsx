@@ -50,13 +50,16 @@ import { supabase } from '../lib/supabase';
 import { getPlayerPainReports, deleteMyPainReport } from '../lib/services/painReports';
 import PainReportModal, { type PainReportEditing } from './PainReportModal';
 import { INTENSITY_COLORS, INTENSITY_LABELS, zoneLabel } from '../lib/painMap';
-import { Text, Button, Badge, EmptyState, SkeletonList } from './ui';
+import { Text, Button, Badge, EmptyState, Sheet, SkeletonList } from './ui';
 import { positionStyle, strongFootLabel } from './players/positions';
 import { fmPalette, sessionColor, type FMPalette, type SessionStatus } from './players/fmPalette';
 import { PlayerAccountLink } from './players/PlayerAccountLink';
 import { PlayerTestsSection } from './players/PlayerTestsSection';
 import { FeedbackLineChart, RatingLineChart } from './players/PlayerCharts';
 import { PlayerPerformanceProfile } from './players/PlayerPerformanceProfile';
+import { PlayerDashboard, type DetailKey } from './players/PlayerDashboard';
+import { MatchRow } from './players/PlayerMatchList';
+import type { PlayerMatchStat } from '../lib/services/playerMatchStats';
 import type { Player, Team, PlayerEvent, PlayerEventType, PainReportGroup } from '../types';
 import type { MatchTypeFilter } from '../lib/services/players';
 import type { PerformanceData } from '../lib/performanceProfile';
@@ -97,7 +100,7 @@ export interface PlayerDetailViewProps {
   feedbackRows: PlayerFeedbackRow[];
   feedbackLoading: boolean;
   /** Note data par match, ordre chronologique. */
-  ratingSeries?: { date: string; rating: number }[];
+  ratingSeries?: { date: string; rating: number; matchId?: string }[];
   /**
    * Note staff (Volet C), clé = match_id, superposée sur la courbe Auto-évaluation.
    * STAFF-ONLY : ne jamais passer cette prop depuis l'écran joueur (isManager false).
@@ -117,6 +120,15 @@ export interface PlayerDetailViewProps {
   planSlot?: React.ReactNode;
   /** Détail match par match, sous les totaux. Absent : section masquée. */
   matchListSlot?: React.ReactNode;
+  /**
+   * Présent : tableau de bord tablette, tout sur un écran, chaque brique ouvrant
+   * sa section. Absent : sections empilées.
+   */
+  dashboard?: {
+    /** Du plus récent au plus ancien. `null` : chargement. */
+    matches: PlayerMatchStat[] | 'error' | null;
+    planTile?: React.ReactNode;
+  };
   onBack?: () => void;
   onEdit?: () => void;
   onAddToTeam?: (teamId: string) => void;
@@ -196,6 +208,7 @@ export function PlayerDetailView({
   switcherSlot,
   planSlot,
   matchListSlot,
+  dashboard,
 }: PlayerDetailViewProps) {
   const { theme } = useTheme();
   const p = useMemo(() => fmPalette(theme.colors, theme.scheme), [theme]);
@@ -211,6 +224,9 @@ export function PlayerDetailView({
   const [matchesSusp, setMatchesSusp] = useState('');
   const [savingEvent, setSavingEvent] = useState(false);
   const [assignModal, setAssignModal] = useState(false);
+  const [detail, setDetail] = useState<DetailKey>('performance');
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [bandWidth, setBandWidth] = useState(0);
   const [painReports, setPainReports] = useState<PainReportGroup[]>([]);
   const [painModalOpen, setPainModalOpen] = useState(false);
   const [editingPain, setEditingPain] = useState<PainReportGroup | null>(null);
@@ -349,141 +365,22 @@ export function PlayerDetailView({
 
   const monthGroups = useMemo(() => groupByMonth(pastSessions), [pastSessions]);
   const styles = useMemo(() => makeStyles(p), [p]);
+  const ratingByMatch = useMemo(
+    () => new Map(ratingSeries.flatMap((r) => (r.matchId ? [[r.matchId, r.rating] as const] : []))),
+    [ratingSeries]
+  );
+
+  /** Tableau de bord : seule la section de la brique ouverte est montée. */
+  const shows = (key: DetailKey) => !dashboard || detail === key;
+  const openDetail = (key: DetailKey) => {
+    haptics.tapLight();
+    setDetail(key);
+    setDetailOpen(true);
+  };
 
   // ── Rendu ─────────────────────────────────────────────────────────────────
 
-  return (
-    <KeyboardAvoidingView
-      style={[styles.root, { backgroundColor: p.bg }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      {/* ── Bandeau de marque ────────────────────────────────────────────── */}
-      {/* Le bandeau ajoutait `insets.top` de haut, alors que les deux écrans qui
-          le montent ont un header natif au-dessus — celui-ci consomme déjà
-          l'encoche. Ça posait ~59 pt d'aplat de marque vide sous le header sur
-          la fiche coach, et l'aurait fait sur la fiche joueur en lui rendant son
-          header. `useSafeAreaInsets` ne sait pas qu'un header est présent : il
-          renvoie les marges de la fenêtre, pas celles du contenu. */}
-      <View style={styles.header}>
-        {/* Cette ligne ne s'affiche que si elle a quelque chose à porter. Dans
-            l'espace coach, l'écran vit sous un header natif qui assure déjà le
-            retour et l'édition : la rendre vide empilait deux barres de
-            navigation et mangeait 36 pt de haut d'écran pour rien.
-
-            Le `|| !isManager` a disparu de cette condition en même temps que la
-            pastille de saison : c'était son seul motif. Sans lui, la fiche du
-            joueur rendait de nouveau une barre vide. */}
-        {(onBack || (isManager && onEdit)) && (
-        <View style={styles.headerNav}>
-          {onBack ? (
-            <Pressable
-              onPress={onBack}
-              accessibilityRole="button"
-              accessibilityLabel="Retour à l'effectif"
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-              style={styles.navBtn}
-            >
-              <Ionicons name="chevron-back" size={19} color={p.onBrandMuted} />
-              <Text variant="callout" color={p.onBrandMuted}>
-                Effectif
-              </Text>
-            </Pressable>
-          ) : (
-            <View />
-          )}
-          {isManager && onEdit && (
-            <Pressable
-              onPress={onEdit}
-              accessibilityRole="button"
-              accessibilityLabel="Modifier la fiche du joueur"
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              style={[styles.editBtn, { backgroundColor: p.onBrandFill, borderColor: p.onBrandBorder }]}
-            >
-              <Ionicons name="pencil-outline" size={13} color={p.onBrand} />
-              <Text variant="caption" color={p.onBrand} weight="700">
-                Modifier
-              </Text>
-            </Pressable>
-          )}
-        </View>
-        )}
-
-        <View style={styles.playerCard}>
-          <View style={[styles.numberRing, { borderColor: p.onBrandBorder, backgroundColor: p.onBrandFill }]}>
-            <Text variant="display" color={p.onBrand} numeric>
-              {player.number ?? '—'}
-            </Text>
-          </View>
-          {switcherSlot}
-          <View style={styles.identity}>
-            <Text variant="display" color={p.onBrand} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
-              {player.last_name.toUpperCase()}
-            </Text>
-            <Text variant="body" color={p.onBrandMuted} numberOfLines={1}>
-              {player.first_name}
-            </Text>
-            <View style={styles.tagRow}>
-              <View style={[styles.posBadge, { borderColor: pos.color }]}>
-                <Text variant="caption" color={pos.color} weight="700">
-                  {pos.abbr}
-                </Text>
-              </View>
-              <Text variant="caption" color={p.onBrandMuted}>
-                {player.birth_date ? `${calcAge(player.birth_date)} ans · ` : ''}
-                {strongFootLabel(player.strong_foot)}
-              </Text>
-              {player.status && player.status !== 'Actif' && (
-                <View
-                  style={[
-                    styles.statusBadge,
-                    { borderColor: player.status === 'Blessé' ? p.negative : p.warning },
-                  ]}
-                >
-                  <Text
-                    variant="caption"
-                    color={player.status === 'Blessé' ? p.negative : p.warning}
-                    weight="700"
-                  >
-                    {player.status}
-                  </Text>
-                </View>
-              )}
-            </View>
-          </View>
-        </View>
-
-        {isManager && (player.phone || player.parent_phone) && (
-          <View style={styles.contactRow}>
-            {player.phone && (
-              <View style={styles.contactItem}>
-                <Ionicons name="call-outline" size={13} color={p.onBrandMuted} />
-                <Text variant="caption" color={p.onBrandMuted}>{player.phone}</Text>
-              </View>
-            )}
-            {player.parent_phone && (
-              <View style={styles.contactItem}>
-                <Ionicons name="people-outline" size={13} color={p.onBrandMuted} />
-                <Text variant="caption" color={p.onBrandMuted}>
-                  {player.parent_name ? `${player.parent_name} · ` : 'Parent · '}
-                  {player.parent_phone}
-                </Text>
-              </View>
-            )}
-          </View>
-        )}
-
-        {!isManager && (
-          <Button
-            label="Signaler une douleur"
-            icon="body-outline"
-            variant="destructive"
-            block
-            onPress={() => setPainModalOpen(true)}
-            style={styles.painBtn}
-          />
-        )}
-
-        {section !== 'health' && (
+  const filterChips = (
         <View style={styles.filterRow}>
           {MATCH_FILTERS.map((v) => {
             const active = matchFilter === v;
@@ -494,8 +391,10 @@ export function PlayerDetailView({
                 accessibilityRole="radio"
                 accessibilityState={{ selected: active, checked: active }}
                 accessibilityLabel={v === 'all' ? 'Toutes compétitions' : v}
+                hitSlop={dashboard ? { top: 6, bottom: 6 } : undefined}
                 style={[
                   styles.chip,
+                  dashboard && styles.chipTight,
                   {
                     backgroundColor: active ? p.accentFill : p.onBrandFill,
                     borderColor: active ? p.accentFill : p.onBrandBorder,
@@ -513,11 +412,33 @@ export function PlayerDetailView({
             );
           })}
         </View>
-        )}
-      </View>
+  );
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {isManager && planSlot && (
+  // En portrait, chiffres et filtres passent sous le nom au lieu de l'écraser.
+  const narrowBand = bandWidth > 0 && bandWidth < 760;
+  const bandStats = (
+    <View style={[styles.bandRight, narrowBand && styles.bandBelow]}>
+      <View style={styles.bandKpis}>
+        {[
+          { label: 'Matchs', value: stats?.matches_played },
+          { label: 'Buts', value: stats?.goals },
+          { label: 'Passes déc.', value: stats?.assists },
+          { label: 'MVP', value: stats?.mvp_count },
+          { label: 'Victoires', value: winPct === null ? undefined : `${winPct} %` },
+        ].map(({ label, value }) => (
+          <View key={label} style={styles.bandKpi} accessible accessibilityLabel={`${label} : ${value ?? 'aucune donnée'}`}>
+            <Text variant="title" color={p.onBrand} numeric>{String(value ?? '—')}</Text>
+            <Text variant="caption" color={p.onBrandMuted} numberOfLines={1}>{label}</Text>
+          </View>
+        ))}
+      </View>
+      {filterChips}
+    </View>
+  );
+
+  const sections = (
+    <>
+        {!dashboard && isManager && planSlot && (
           <FMSection title="Plan individuel" p={p}>
             {planSlot}
           </FMSection>
@@ -526,6 +447,7 @@ export function PlayerDetailView({
         {section !== 'health' && (
         <>
         {/* ── Performances ───────────────────────────────────────────────── */}
+        {shows('performance') && (
         <FMSection title="Performances matchs" p={p}>
           {!stats ? (
             <SkeletonList rows={2} />
@@ -577,6 +499,21 @@ export function PlayerDetailView({
             </>
           )}
         </FMSection>
+        )}
+
+        {dashboard && detail === 'matches' && (
+          <FMSection title="Match par match" p={p}>
+            {Array.isArray(dashboard.matches) && dashboard.matches.length > 0 ? (
+              dashboard.matches.map((m, i) => <MatchRow key={m.matchId} match={m} first={i === 0} />)
+            ) : (
+              <EmptyState
+                icon="football-outline"
+                title={dashboard.matches === 'error' ? 'Les matchs ne se chargent pas' : 'Aucun match'}
+                compact
+              />
+            )}
+          </FMSection>
+        )}
 
         {matchListSlot && (
           <FMSection title="Match par match" p={p}>
@@ -585,6 +522,7 @@ export function PlayerDetailView({
         )}
 
         {/* ── Profil ─────────────────────────────────────────────────────── */}
+        {shows('performance') && (
         <FMSection title="Profil de performance" p={p}>
           {radarLoading ? (
             <SkeletonList rows={3} />
@@ -599,9 +537,10 @@ export function PlayerDetailView({
             />
           )}
         </FMSection>
+        )}
 
         {/* ── Note de match ──────────────────────────────────────────────── */}
-        {!isGoalkeeper(player.position) && ratingSeries.length > 0 && (
+        {(shows('performance') || shows('matches')) && !isGoalkeeper(player.position) && ratingSeries.length > 0 && (
           <FMSection title="Note de match" p={p}>
             <RatingLineChart series={ratingSeries} />
           </FMSection>
@@ -611,11 +550,14 @@ export function PlayerDetailView({
         {/* Le repère d'effectif n'est passé qu'à l'encadrement : RLS n'ouvre les
             résultats d'un joueur qu'à lui-même et au staff, donc une « moyenne
             du groupe » calculée par un joueur vaudrait sa propre valeur. */}
+        {shows('tests') && (
         <FMSection title="Tests physiques" p={p}>
           <PlayerTestsSection playerId={player.id} showSquadReference={isManager} p={p} />
         </FMSection>
+        )}
 
         {/* ── Questionnaire ──────────────────────────────────────────────── */}
+        {shows('feedback') && (
         <FMSection title="Questionnaire de séance" p={p}>
           {feedbackLoading ? (
             <SkeletonList rows={3} />
@@ -633,8 +575,10 @@ export function PlayerDetailView({
             />
           )}
         </FMSection>
+        )}
 
         {/* ── Présence ───────────────────────────────────────────────────── */}
+        {shows('attendance') && (
         <FMSection title="Présence aux séances" p={p}>
           <View style={styles.attHeader}>
             <View>
@@ -706,13 +650,14 @@ export function PlayerDetailView({
             </>
           )}
         </FMSection>
+        )}
 
         </>
         )}
 
         {/* ── Événements ─────────────────────────────────────────────────── */}
         {/* Staff seulement : la base refuse déjà ces lignes au joueur. */}
-        {isManager && (
+        {isManager && shows('events') && (
         <FMSection
           title="Événements"
           p={p}
@@ -840,7 +785,7 @@ export function PlayerDetailView({
         )}
 
         {/* ── Douleurs ───────────────────────────────────────────────────── */}
-        {section !== 'stats' && (
+        {section !== 'stats' && shows('pain') && (
         <FMSection
           title="Suivi des douleurs"
           p={p}
@@ -937,8 +882,19 @@ export function PlayerDetailView({
         </FMSection>
         )}
 
+        {dashboard && detail === 'infos' && (player.phone || player.parent_phone) && (
+          <FMSection title="Contacts" p={p}>
+            {player.phone && <Text variant="body" selectable>{player.phone}</Text>}
+            {player.parent_phone && (
+              <Text variant="body" selectable>
+                {player.parent_name || 'Parent'} · {player.parent_phone}
+              </Text>
+            )}
+          </FMSection>
+        )}
+
         {/* ── Équipes ────────────────────────────────────────────────────── */}
-        {isManager && (
+        {isManager && shows('infos') && (
           <FMSection title="Équipes" p={p}>
             {playerTeams.length === 0 ? (
               <EmptyState icon="shield-outline" title="Aucune équipe" compact />
@@ -987,7 +943,7 @@ export function PlayerDetailView({
         )}
 
         {/* ── Compte joueur ──────────────────────────────────────────────── */}
-        {isManager && (
+        {isManager && shows('infos') && (
           <FMSection title="Compte joueur" p={p} last>
             <PlayerAccountLink
               playerId={player.id}
@@ -998,7 +954,6 @@ export function PlayerDetailView({
             />
           </FMSection>
         )}
-      </ScrollView>
 
       {isManager && (
         <Modal visible={assignModal} transparent animationType="fade" onRequestClose={() => setAssignModal(false)}>
@@ -1046,6 +1001,180 @@ export function PlayerDetailView({
             </View>
           </Pressable>
         </Modal>
+      )}
+    </>
+  );
+
+  return (
+    <KeyboardAvoidingView
+      style={[styles.root, { backgroundColor: p.bg }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      {/* ── Bandeau de marque ────────────────────────────────────────────── */}
+      {/* Le bandeau ajoutait `insets.top` de haut, alors que les deux écrans qui
+          le montent ont un header natif au-dessus — celui-ci consomme déjà
+          l'encoche. Ça posait ~59 pt d'aplat de marque vide sous le header sur
+          la fiche coach, et l'aurait fait sur la fiche joueur en lui rendant son
+          header. `useSafeAreaInsets` ne sait pas qu'un header est présent : il
+          renvoie les marges de la fenêtre, pas celles du contenu. */}
+      <View style={styles.header} onLayout={dashboard ? (e) => setBandWidth(e.nativeEvent.layout.width) : undefined}>
+        {/* Cette ligne ne s'affiche que si elle a quelque chose à porter. Dans
+            l'espace coach, l'écran vit sous un header natif qui assure déjà le
+            retour et l'édition : la rendre vide empilait deux barres de
+            navigation et mangeait 36 pt de haut d'écran pour rien.
+
+            Le `|| !isManager` a disparu de cette condition en même temps que la
+            pastille de saison : c'était son seul motif. Sans lui, la fiche du
+            joueur rendait de nouveau une barre vide. */}
+        {(onBack || (isManager && onEdit)) && (
+        <View style={styles.headerNav}>
+          {onBack ? (
+            <Pressable
+              onPress={onBack}
+              accessibilityRole="button"
+              accessibilityLabel="Retour à l'effectif"
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              style={styles.navBtn}
+            >
+              <Ionicons name="chevron-back" size={19} color={p.onBrandMuted} />
+              <Text variant="callout" color={p.onBrandMuted}>
+                Effectif
+              </Text>
+            </Pressable>
+          ) : (
+            <View />
+          )}
+          {isManager && onEdit && (
+            <Pressable
+              onPress={onEdit}
+              accessibilityRole="button"
+              accessibilityLabel="Modifier la fiche du joueur"
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              style={[styles.editBtn, { backgroundColor: p.onBrandFill, borderColor: p.onBrandBorder }]}
+            >
+              <Ionicons name="pencil-outline" size={13} color={p.onBrand} />
+              <Text variant="caption" color={p.onBrand} weight="700">
+                Modifier
+              </Text>
+            </Pressable>
+          )}
+        </View>
+        )}
+
+        <View style={styles.playerCard}>
+          <View style={[styles.numberRing, { borderColor: p.onBrandBorder, backgroundColor: p.onBrandFill }]}>
+            <Text variant="display" color={p.onBrand} numeric>
+              {player.number ?? '—'}
+            </Text>
+          </View>
+          {switcherSlot}
+          <View style={styles.identity}>
+            <Text variant="display" color={p.onBrand} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
+              {player.last_name.toUpperCase()}
+            </Text>
+            <Text variant="body" color={p.onBrandMuted} numberOfLines={1}>
+              {player.first_name}
+            </Text>
+            <View style={styles.tagRow}>
+              <View style={[styles.posBadge, { borderColor: pos.color }]}>
+                <Text variant="caption" color={pos.color} weight="700">
+                  {pos.abbr}
+                </Text>
+              </View>
+              <Text variant="caption" color={p.onBrandMuted}>
+                {player.birth_date ? `${calcAge(player.birth_date)} ans · ` : ''}
+                {strongFootLabel(player.strong_foot)}
+              </Text>
+              {player.status && player.status !== 'Actif' && (
+                <View
+                  style={[
+                    styles.statusBadge,
+                    { borderColor: player.status === 'Blessé' ? p.negative : p.warning },
+                  ]}
+                >
+                  <Text
+                    variant="caption"
+                    color={player.status === 'Blessé' ? p.negative : p.warning}
+                    weight="700"
+                  >
+                    {player.status}
+                  </Text>
+                </View>
+              )}
+            </View>
+          </View>
+          {dashboard && !narrowBand && bandStats}
+        </View>
+        {dashboard && narrowBand && bandStats}
+
+        {!dashboard && isManager && (player.phone || player.parent_phone) && (
+          <View style={styles.contactRow}>
+            {player.phone && (
+              <View style={styles.contactItem}>
+                <Ionicons name="call-outline" size={13} color={p.onBrandMuted} />
+                <Text variant="caption" color={p.onBrandMuted}>{player.phone}</Text>
+              </View>
+            )}
+            {player.parent_phone && (
+              <View style={styles.contactItem}>
+                <Ionicons name="people-outline" size={13} color={p.onBrandMuted} />
+                <Text variant="caption" color={p.onBrandMuted}>
+                  {player.parent_name ? `${player.parent_name} · ` : 'Parent · '}
+                  {player.parent_phone}
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
+
+        {!isManager && (
+          <Button
+            label="Signaler une douleur"
+            icon="body-outline"
+            variant="destructive"
+            block
+            onPress={() => setPainModalOpen(true)}
+            style={styles.painBtn}
+          />
+        )}
+
+        {section !== 'health' && !dashboard && filterChips}
+      </View>
+
+      {dashboard ? (
+        <>
+          <PlayerDashboard
+            playerId={player.id}
+            isGoalkeeper={isGoalkeeper(player.position)}
+            p={p}
+            profile={radarData}
+            profileLoading={radarLoading}
+            matches={dashboard.matches}
+            ratingByMatch={ratingByMatch}
+            attendance={attendance}
+            sessions={countedSessions}
+            feedbackRows={feedbackRows}
+            feedbackLoading={feedbackLoading}
+            painReports={painReports}
+            events={events.map((ev) => ({ id: ev.id, label: eventMeta(ev.event_type).label, date: ev.event_date }))}
+            teamNames={playerTeams.map((t) => t.name)}
+            accountLinked={!!player.user_id}
+            planTile={dashboard.planTile}
+            onOpen={openDetail}
+          />
+          <Sheet
+            visible={detailOpen}
+            onClose={() => setDetailOpen(false)}
+            title={`${player.first_name} ${player.last_name}`}
+            maxHeight="90%"
+          >
+            {sections}
+          </Sheet>
+        </>
+      ) : (
+        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+          {sections}
+        </ScrollView>
       )}
 
       {!isManager && (
@@ -1277,6 +1406,12 @@ const makeStyles = (p: FMPalette) =>
       borderRadius: 999,
       borderWidth: StyleSheet.hairlineWidth,
     },
+
+    chipTight: { minHeight: 28, paddingHorizontal: 12 },
+    bandRight: { gap: 6, alignItems: 'flex-end' },
+    bandBelow: { flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'space-between', gap: 10 },
+    bandKpis: { flexDirection: 'row', gap: 6 },
+    bandKpi: { minWidth: 62, alignItems: 'center' },
 
     section: { borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
     sectionLast: { marginBottom: 20 },

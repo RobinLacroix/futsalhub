@@ -33,10 +33,7 @@ const MAX_POINTS = 8;
 const fmtShort = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
 const fmtLong = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
 
-export function PlayerTestsPanel({ playerId, showSquadReference }: { playerId: string; showSquadReference: boolean }) {
-  const { theme } = useTheme();
-  const c = theme.colors;
-
+export function usePlayerTests(playerId: string, showSquadReference: boolean) {
   const [series, setSeries] = useState<PlayerTestSeries[]>([]);
   const [squad, setSquad] = useState<Map<string, SquadReference>>(new Map());
   const [loading, setLoading] = useState(true);
@@ -99,6 +96,14 @@ export function PlayerTestsPanel({ playerId, showSquadReference }: { playerId: s
 
     return () => { cancelled = true; };
   }, [playerId, showSquadReference]);
+
+  return { series, squad, loading };
+}
+
+export function PlayerTestsPanel({ playerId, showSquadReference }: { playerId: string; showSquadReference: boolean }) {
+  const { theme } = useTheme();
+  const c = theme.colors;
+  const { series, squad, loading } = usePlayerTests(playerId, showSquadReference);
 
   if (loading) {
     return (

@@ -25,8 +25,11 @@ import { supabase } from '../../../lib/supabase';
 import type { Player, Team, PlayerEvent } from '../../../types';
 import { ClubTrainedField } from '../../../components/players/ClubTrainedField';
 import { isSeniorTeam } from '../../../lib/clubTraining';
-import { PlanSummaryCard } from '../../../components/development/PlanSummaryCard';
+import { PlanSummaryCard, PlanSummaryTile } from '../../../components/development/PlanSummaryCard';
 import { PlayerSwitcher, PlayerSwitchLoading, playerSwitchFrom, type PlayerSwitcherProps } from '../../../components/players/PlayerSwitcher';
+import { fmPalette } from '../../../components/players/fmPalette';
+import { useIsTablet } from '../../../hooks/useIsTablet';
+import { getPlayerMatchStats, type PlayerMatchStat } from '../../../lib/services/playerMatchStats';
 import { PlayerDetailView, type TrainingSession, type PlayerStats } from '../../../components/PlayerDetailView';
 import {
   Button,
@@ -107,6 +110,7 @@ function PlayerDetailScreen({ playerId, matchFilter, setMatchFilter, switcher }:
 }) {
   const { theme } = useTheme();
   const c = theme.colors;
+  const isTablet = useIsTablet();
   const router = useRouter();
   const { activeTeamId, canEditActiveTeam, teams: allTeams } = useActiveTeam();
   const { activeSeason } = useActiveSeason();
@@ -124,7 +128,8 @@ function PlayerDetailScreen({ playerId, matchFilter, setMatchFilter, switcher }:
   const [radarLoading, setRadarLoading] = useState(false);
   const [feedbackRows, setFeedbackRows]       = useState<PlayerFeedbackRow[]>([]);
   const [feedbackLoading, setFeedbackLoading] = useState(false);
-  const [ratingSeries, setRatingSeries]       = useState<{ date: string; rating: number }[]>([]);
+  const [ratingSeries, setRatingSeries]       = useState<{ date: string; rating: number; matchId: string }[]>([]);
+  const [matchStats, setMatchStats]           = useState<PlayerMatchStat[] | 'error' | null>(null);
   const [coachNoteByMatch, setCoachNoteByMatch] = useState<Record<string, number>>({});
 
   // ── Modal édition joueur ──────────────────────────────────────────────────
@@ -182,6 +187,18 @@ function PlayerDetailScreen({ playerId, matchFilter, setMatchFilter, switcher }:
       .finally(() => setRadarLoading(false));
   }, [playerId, activeTeamId, matchFilter, activeSeason]);
 
+  // Match par match : seul le tableau de bord tablette l'affiche.
+  useEffect(() => {
+    if (!isTablet || !playerId) return;
+    if (!activeTeamId) { setMatchStats([]); return; }
+    let cancelled = false;
+    setMatchStats(null);
+    getPlayerMatchStats(playerId, activeTeamId, matchFilter, activeSeason)
+      .then(rows => { if (!cancelled) setMatchStats(rows); })
+      .catch(() => { if (!cancelled) setMatchStats('error'); });
+    return () => { cancelled = true; };
+  }, [isTablet, playerId, activeTeamId, matchFilter, activeSeason]);
+
   // Courbe note data (Volet B) : notes de match du joueur sur la saison/filtre.
   useEffect(() => {
     if (!playerId || !activeTeamId) { setRatingSeries([]); return; }
@@ -196,7 +213,7 @@ function PlayerDetailScreen({ playerId, matchFilter, setMatchFilter, switcher }:
           rows
             .filter(r => r.player_id === playerId)
             .sort((a, b) => new Date(a.match_date).getTime() - new Date(b.match_date).getTime())
-            .map(r => ({ date: r.match_date, rating: r.rating }))
+            .map(r => ({ date: r.match_date, rating: r.rating, matchId: r.match_id }))
         );
       } catch {
         setRatingSeries([]);
@@ -347,6 +364,9 @@ function PlayerDetailScreen({ playerId, matchFilter, setMatchFilter, switcher }:
 
   const birthError = displayToIso(editForm.birth_date).error;
 
+  const planProps = canEditActiveTeam && activeTeamId && playerTeams.some((t) => t.id === activeTeamId)
+    ? { playerId: player.id, playerName: `${player.first_name} ${player.last_name}`, teamId: activeTeamId }
+    : undefined;
   const availableTeams = allTeams.filter(t => !playerTeams.some(pt => pt.id === t.id));
 
   return (
@@ -384,10 +404,14 @@ function PlayerDetailScreen({ playerId, matchFilter, setMatchFilter, switcher }:
         updatingTeamId={updatingTeamId}
         isManager={true}
         switcherSlot={switcher && <PlayerSwitcher {...switcher} />}
-        planSlot={
-          canEditActiveTeam && playerTeams.some((t) => t.id === activeTeamId) ? (
-            <PlanSummaryCard playerId={player.id} playerName={`${player.first_name} ${player.last_name}`} teamId={activeTeamId} />
-          ) : undefined
+        planSlot={planProps && !isTablet ? <PlanSummaryCard {...planProps} /> : undefined}
+        dashboard={
+          isTablet
+            ? {
+                matches: matchStats,
+                planTile: planProps && <PlanSummaryTile {...planProps} p={fmPalette(c, theme.scheme)} />,
+              }
+            : undefined
         }
         onMatchFilterChange={setMatchFilter}
         onAddToTeam={handleAddToTeam}
