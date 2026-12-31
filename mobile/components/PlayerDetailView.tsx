@@ -111,6 +111,8 @@ export interface PlayerDetailViewProps {
   onMatchFilterChange: (f: MatchTypeFilter) => void;
   /** Sections affichées. Absent : tout (fiche côté staff). */
   section?: 'stats' | 'health';
+  /** Flèches précédent / suivant, dans le bandeau. Absent : pas de liste d'origine. */
+  switcherSlot?: React.ReactNode;
   /** Première section de la fiche, côté staff : le plan du joueur. */
   planSlot?: React.ReactNode;
   /** Détail match par match, sous les totaux. Absent : section masquée. */
@@ -191,6 +193,7 @@ export function PlayerDetailView({
   onRemoveFromTeam,
   onUnlinked,
   section,
+  switcherSlot,
   planSlot,
   matchListSlot,
 }: PlayerDetailViewProps) {
@@ -411,8 +414,9 @@ export function PlayerDetailView({
               {player.number ?? '—'}
             </Text>
           </View>
+          {switcherSlot}
           <View style={styles.identity}>
-            <Text variant="display" color={p.onBrand} numberOfLines={1}>
+            <Text variant="display" color={p.onBrand} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
               {player.last_name.toUpperCase()}
             </Text>
             <Text variant="body" color={p.onBrandMuted} numberOfLines={1}>

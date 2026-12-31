@@ -18,6 +18,7 @@ import { getFeedbackPlayerIds, markPlayerFeedbackRead } from '../../../lib/servi
 import { haptics } from '../../../lib/design/haptics';
 import { Text, Button, ChipGroup, EmptyState, SkeletonTable, type ChipOption } from '../../../components/ui';
 import { positionRank, positionStyle } from '../../../components/players/positions';
+import { encodePlayerOrder } from '../../../components/players/PlayerSwitcher';
 import type { Player } from '../../../types';
 
 // ─── Modèle de tri ────────────────────────────────────────────────────────────
@@ -429,7 +430,10 @@ export default function SquadScreen() {
                         })
                       );
                     }
-                    router.push(`/(tabs)/squad/${item.id}` as never);
+                    router.push({
+                      pathname: '/(tabs)/squad/[playerId]',
+                      params: { playerId: item.id, order: encodePlayerOrder(sortedPlayers) },
+                    });
                   }}
                   accessibilityRole="button"
                   accessibilityLabel={a11y}

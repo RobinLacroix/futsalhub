@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { useParams } from 'next/navigation';
+import { useState, useEffect, type ReactNode } from 'react';
+import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { PlayerBackLink } from '../../../components/PlayerLink';
+import { PlayerSwitcher, usePlayerSwitch, type PlayerSwitch } from '../../../components/PlayerSwitcher';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import {
@@ -121,14 +122,80 @@ function groupByMonth(sessions: CalendarSession[]) {
   return Array.from(map.entries()).map(([month, items]) => ({ month, items }));
 }
 
+type MatchTypeFilter = 'all' | 'Championnat' | 'Coupe' | 'Amical';
+
+const MATCH_TYPE_TABS: { value: MatchTypeFilter; label: string }[] = [
+  { value: 'all',          label: 'Tous' },
+  { value: 'Championnat',  label: 'Championnat' },
+  { value: 'Coupe',        label: 'Coupe' },
+  { value: 'Amical',       label: 'Amical' },
+];
+
+/** Filtre de compétition, gardé dans l'adresse pour suivre d'un joueur à l'autre. */
+function useMatchTypeFilter() {
+  const value = useSearchParams().get('competition');
+  const filter = MATCH_TYPE_TABS.find(tab => tab.value === value)?.value ?? 'all';
+  const setFilter = (next: MatchTypeFilter) => {
+    const url = new URL(window.location.href);
+    if (next === 'all') url.searchParams.delete('competition');
+    else url.searchParams.set('competition', next);
+    window.history.replaceState(null, '', url);
+  };
+  return [filter, setFilter] as const;
+}
+
+/** Bandeau de la fiche. Affiché dès le chargement quand on passe d'un joueur à l'autre. */
+function PlayerBand({ badge, lastName, firstName, playerSwitch, children }: {
+  badge?: ReactNode;
+  lastName: string;
+  firstName: string;
+  playerSwitch: PlayerSwitch | null;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="rounded-xl overflow-hidden mb-6" style={{ background: '#1B2F52', boxShadow: '0 2px 12px rgba(0,0,0,0.15)' }}>
+      <div className="flex flex-col md:flex-row items-center md:items-stretch">
+        {/* Number badge */}
+        <div className="md:w-28 flex items-center justify-center p-6 md:border-r" style={{ borderColor: 'rgba(255,255,255,0.1)' }}>
+          <div
+            className="w-16 h-16 rounded-full flex items-center justify-center text-2xl font-black border-4"
+            style={{ color: '#fff', borderColor: 'rgba(255,255,255,0.35)', background: 'rgba(255,255,255,0.08)' }}
+          >
+            {badge}
+          </div>
+        </div>
+
+        {/* Name + position */}
+        <div className="flex-1 px-6 py-5 flex flex-col md:flex-row items-center gap-1 md:gap-3 text-center md:text-left">
+          {playerSwitch && <PlayerSwitcher {...playerSwitch} />}
+          <div>
+            <p className="text-2xl font-black text-white tracking-wide leading-none">
+              {lastName.toUpperCase()}
+            </p>
+            <p className="text-base font-medium mt-1" style={{ color: 'rgba(255,255,255,0.65)' }}>
+              {firstName}
+            </p>
+          </div>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 // ─── Main component ─────────────────────────────────────────────────────────
 
+/** `key` : changer de joueur repart d'une fiche vierge, sans donnée du précédent. */
 export default function PlayerProfilePage() {
-  const params = useParams();
+  const { playerId } = useParams<{ playerId: string }>();
+  return <PlayerProfile key={playerId} playerId={playerId} />;
+}
+
+function PlayerProfile({ playerId }: { playerId: string }) {
   const { activeTeam } = useActiveTeam();
   const { activeSeason } = useActiveSeasonContext();
   const { club } = useUserClub();
-  const playerId = params.playerId as string;
+  const playerSwitch = usePlayerSwitch(playerId, activeTeam?.id);
 
   const [player, setPlayer] = useState<Player | null>(null);
   const [loading, setLoading] = useState(true);
@@ -170,7 +237,7 @@ export default function PlayerProfilePage() {
 
   const [feedbackHistory, setFeedbackHistory] = useState<PlayerTrainingFeedbackRow[]>([]);
   const [feedbackMetric, setFeedbackMetric] = useState<'auto_evaluation' | 'rpe' | 'physical_form' | 'pleasure'>('auto_evaluation');
-  const [matchTypeFilter, setMatchTypeFilter] = useState<'all' | 'Championnat' | 'Coupe' | 'Amical'>('all');
+  const [matchTypeFilter, setMatchTypeFilter] = useMatchTypeFilter();
 
   const [radarData, setRadarData] = useState<PerformanceData | null>(null);
   const [radarLoading, setRadarLoading] = useState(false);
@@ -409,9 +476,22 @@ export default function PlayerProfilePage() {
   // ── Guards ────────────────────────────────────────────────────────────────
 
   if (loading) {
-    return (
+    const spinner = (
       <div className="p-8 flex items-center justify-center min-h-[400px]" style={{ background: T.pageBg }}>
         <div className="animate-spin rounded-full h-12 w-12 border-b-2" style={{ borderColor: T.accent }} />
+      </div>
+    );
+    if (!playerSwitch) return spinner;
+    // Le bandeau reste en place : on enchaîne les joueurs sans attendre les données.
+    return (
+      <div className="p-0 w-full" style={{ background: T.pageBg }}>
+        <PlayerBackLink className="inline-flex items-center gap-2 mb-6 text-sm font-medium" style={{ color: T.accent }} />
+        <PlayerBand
+          lastName={playerSwitch.current.last_name}
+          firstName={playerSwitch.current.first_name}
+          playerSwitch={playerSwitch}
+        />
+        {spinner}
       </div>
     );
   }
@@ -460,13 +540,6 @@ export default function PlayerProfilePage() {
   // Match VND bar
   const totalMatches = stats ? stats.victories + stats.draws + stats.defeats : 0;
 
-  const MATCH_TYPE_TABS: { value: 'all' | 'Championnat' | 'Coupe' | 'Amical'; label: string }[] = [
-    { value: 'all',          label: 'Tous' },
-    { value: 'Championnat',  label: 'Championnat' },
-    { value: 'Coupe',        label: 'Coupe' },
-    { value: 'Amical',       label: 'Amical' },
-  ];
-
   // ── Render ────────────────────────────────────────────────────────────────
 
   return (
@@ -483,28 +556,12 @@ export default function PlayerProfilePage() {
       </Link>
 
       {/* ── Player card (FM style header) ─────────────────────────────── */}
-      <div className="rounded-xl overflow-hidden mb-6" style={{ background: '#1B2F52', boxShadow: '0 2px 12px rgba(0,0,0,0.15)' }}>
-        <div className="flex flex-col md:flex-row items-center md:items-stretch">
-          {/* Number badge */}
-          <div className="md:w-28 flex items-center justify-center p-6 md:border-r" style={{ borderColor: 'rgba(255,255,255,0.1)' }}>
-            <div
-              className="w-16 h-16 rounded-full flex items-center justify-center text-2xl font-black border-4"
-              style={{ color: '#fff', borderColor: 'rgba(255,255,255,0.35)', background: 'rgba(255,255,255,0.08)' }}
-            >
-              {player.number ?? <User className="h-7 w-7 text-slate-300" />}
-            </div>
-          </div>
-
-          {/* Name + position */}
-          <div className="flex-1 px-6 py-5 flex flex-col justify-center">
-            <p className="text-2xl font-black text-white tracking-wide leading-none">
-              {player.last_name.toUpperCase()}
-            </p>
-            <p className="text-base font-medium mt-1" style={{ color: 'rgba(255,255,255,0.65)' }}>
-              {player.first_name}
-            </p>
-          </div>
-
+      <PlayerBand
+        badge={player.number ?? <User className="h-7 w-7 text-slate-300" />}
+        lastName={player.last_name}
+        firstName={player.first_name}
+        playerSwitch={playerSwitch}
+      >
           {/* Right meta */}
           <div className="flex flex-row md:flex-col items-center justify-center gap-3 px-6 py-5">
             {/* Position badge */}
@@ -532,8 +589,7 @@ export default function PlayerProfilePage() {
               {player.birth_date ? `${calcAge(player.birth_date)} ans · ` : ''}{strongFootLabel(player.strong_foot)}
             </p>
           </div>
-        </div>
-      </div>
+      </PlayerBand>
 
       {/* ── Match type filter tabs ─────────────────────────────────────── */}
       <div className="mb-6 flex items-center gap-1 p-1 rounded-lg w-fit" style={{ background: T.cardBg, border: `1px solid ${T.border}` }}>

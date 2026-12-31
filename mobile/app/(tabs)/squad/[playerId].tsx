@@ -26,6 +26,7 @@ import type { Player, Team, PlayerEvent } from '../../../types';
 import { ClubTrainedField } from '../../../components/players/ClubTrainedField';
 import { isSeniorTeam } from '../../../lib/clubTraining';
 import { PlanSummaryCard } from '../../../components/development/PlanSummaryCard';
+import { PlayerSwitcher, PlayerSwitchLoading, playerSwitchFrom, type PlayerSwitcherProps } from '../../../components/players/PlayerSwitcher';
 import { PlayerDetailView, type TrainingSession, type PlayerStats } from '../../../components/PlayerDetailView';
 import {
   Button,
@@ -72,8 +73,38 @@ function HeaderEditButton({ onPress }: { onPress: () => void }) {
   return <Button label="Modifier" icon="create-outline" variant="ghost" size="sm" onPress={onPress} />;
 }
 
-export default function PlayerDetailScreen() {
-  const { playerId } = useLocalSearchParams<{ playerId: string }>();
+/**
+ * Changer de joueur remplace le paramètre de la route courante : rien ne
+ * s'empile, le retour ramène à l'effectif. `key` repart d'une fiche vierge, sans
+ * donnée du joueur précédent ; seul le filtre de compétition est conservé.
+ */
+export default function PlayerDetailRoute() {
+  const { playerId, order } = useLocalSearchParams<{ playerId: string; order?: string }>();
+  const router = useRouter();
+  const [matchFilter, setMatchFilter] = useState<MatchTypeFilter>('all');
+  const playerSwitch = useMemo(() => playerSwitchFrom(order, playerId), [order, playerId]);
+
+  return (
+    <PlayerDetailScreen
+      key={playerId}
+      playerId={playerId}
+      matchFilter={matchFilter}
+      setMatchFilter={setMatchFilter}
+      switcher={
+        playerSwitch
+          ? { playerSwitch, onSelect: (id) => router.setParams({ playerId: id }) }
+          : undefined
+      }
+    />
+  );
+}
+
+function PlayerDetailScreen({ playerId, matchFilter, setMatchFilter, switcher }: {
+  playerId: string;
+  matchFilter: MatchTypeFilter;
+  setMatchFilter: (f: MatchTypeFilter) => void;
+  switcher?: PlayerSwitcherProps;
+}) {
   const { theme } = useTheme();
   const c = theme.colors;
   const router = useRouter();
@@ -87,7 +118,6 @@ export default function PlayerDetailScreen() {
   const [initialEvents, setInitialEvents] = useState<PlayerEvent[]>([]);
   const [loading, setLoading]         = useState(true);
   const [error, setError]             = useState<string | null>(null);
-  const [matchFilter, setMatchFilter] = useState<MatchTypeFilter>('all');
   const [updatingTeamId, setUpdatingTeamId] = useState<string | null>(null);
 
   const [radarData, setRadarData]       = useState<PerformanceData | null>(null);
@@ -289,7 +319,14 @@ export default function PlayerDetailScreen() {
   if (loading) {
     return (
       <View style={[styles.root, { backgroundColor: c.bg.canvas }]}>
-        <SkeletonDetail />
+        {/* Le header natif garde ses options d'un joueur à l'autre : les vider. */}
+        <Stack.Screen
+          options={{
+            title: switcher ? `${switcher.playerSwitch.current.first} ${switcher.playerSwitch.current.last}` : 'Joueur',
+            headerRight: undefined,
+          }}
+        />
+        {switcher ? <PlayerSwitchLoading {...switcher} /> : <SkeletonDetail />}
       </View>
     );
   }
@@ -346,6 +383,7 @@ export default function PlayerDetailScreen() {
         matchFilter={matchFilter}
         updatingTeamId={updatingTeamId}
         isManager={true}
+        switcherSlot={switcher && <PlayerSwitcher {...switcher} />}
         planSlot={
           canEditActiveTeam && playerTeams.some((t) => t.id === activeTeamId) ? (
             <PlanSummaryCard playerId={player.id} playerName={`${player.first_name} ${player.last_name}`} teamId={activeTeamId} />

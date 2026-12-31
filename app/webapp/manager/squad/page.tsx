@@ -29,6 +29,7 @@ import { useActiveSeasonContext } from '../../contexts/ActiveSeasonContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import ImportPlayersModal from './ImportPlayersModal';
 import { PlayerLink } from '../../components/PlayerLink';
+import { useSaveSquadOrder } from '../../components/PlayerSwitcher';
 
 // ─── Design tokens (dérivés du thème, voir lib/design/tokens.ts) ─────────────
 function useT() {
@@ -496,6 +497,9 @@ export default function SquadPage() {
 
     return list;
   }, [players, searchName, sortKey, sortDir]);
+
+  // Ordre repris par les flèches précédent / suivant de la fiche joueur.
+  useSaveSquadOrder(activeTeam?.id, displayedPlayers);
 
   // ── Modal handlers ──────────────────────────────────────────────────────────
 
