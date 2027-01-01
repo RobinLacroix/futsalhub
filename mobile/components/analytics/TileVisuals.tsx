@@ -63,11 +63,11 @@ export function EfficiencyFunnel({ efficiency: e, matchCount }: { efficiency: Te
         </View>
       </View>
       <View style={styles.steps}>
-        {column((s) => <Text variant="caption" weight="700" numeric style={styles.cell}>{short(s.ours / matchCount)}</Text>)}
+        {column((s) => <Text variant="caption" weight="700" numeric style={styles.cell}>{matchCount === 1 ? s.ours : short(s.ours / matchCount)}</Text>)}
         {half('us', us)}
         {column((s) => <Muted style={[styles.cell, styles.center]}>{s.label}</Muted>)}
         {half('them', them)}
-        {column((s) => <Text variant="caption" weight="700" numeric style={[styles.cell, styles.right]}>{short(s.theirs / matchCount)}</Text>)}
+        {column((s) => <Text variant="caption" weight="700" numeric style={[styles.cell, styles.right]}>{matchCount === 1 ? s.theirs : short(s.theirs / matchCount)}</Text>)}
       </View>
     </View>
   );

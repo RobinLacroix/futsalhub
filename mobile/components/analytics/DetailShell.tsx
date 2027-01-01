@@ -9,14 +9,14 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTheme } from '../../contexts/ThemeContext';
 import { haptics } from '../../lib/design/haptics';
 import { Text } from '../ui';
-import { DETAIL_NAV_LABELS, type DetailKey, type LayoutSize } from './dashboardUi';
+import type { LayoutSize } from '../dashboard/bricks';
 
-export function SectionBar({ keys, detail, size, onSelect, onBack }: {
-  keys: readonly DetailKey[]; detail: DetailKey; size: LayoutSize; onSelect: (key: DetailKey) => void; onBack: () => void;
+export function SectionBar<K extends string>({ keys, labels, detail, size, onSelect, onBack }: {
+  keys: readonly K[]; labels: Record<K, string>; detail: K; size: LayoutSize; onSelect: (key: K) => void; onBack: () => void;
 }) {
   const c = useTheme().theme.colors;
   const scroll = useRef<ScrollView>(null);
-  const offsets = useRef<Partial<Record<DetailKey, number>>>({});
+  const offsets = useRef<Partial<Record<K, number>>>({});
 
   // La section ouverte reste visible dans la barre, avec un bout de la précédente.
   const reveal = (animated: boolean) => {
@@ -56,7 +56,7 @@ export function SectionBar({ keys, detail, size, onSelect, onBack }: {
                 accessibilityState={{ selected: active }}
                 style={[styles.item, active && { backgroundColor: c.accent.subtle }]}
               >
-                <Text variant="callout" weight={active ? '700' : '500'} tone={active ? 'accent' : 'secondary'}>{DETAIL_NAV_LABELS[key]}</Text>
+                <Text variant="callout" weight={active ? '700' : '500'} tone={active ? 'accent' : 'secondary'}>{labels[key]}</Text>
               </Pressable>
             );
           })}

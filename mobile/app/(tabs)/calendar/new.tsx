@@ -34,13 +34,14 @@ import { DateTimeField, hasNativePicker } from '../../../components/match/DateTi
 import type { Player, PlayerStatus } from '../../../types';
 import { PlayerLink } from '../../../components/players/PlayerLink';
 
-export type TrainingTheme = 'Offensif' | 'Défensif' | 'Transition' | 'Supériorité';
+export type TrainingTheme = 'Offensif' | 'Défensif' | 'Transition' | 'Supériorité' | 'CPA';
 
 const THEME_OPTIONS: readonly ChipOption<TrainingTheme>[] = [
   { value: 'Offensif', label: 'Offensif' },
   { value: 'Défensif', label: 'Défensif' },
   { value: 'Transition', label: 'Transition' },
   { value: 'Supériorité', label: 'Supériorité' },
+  { value: 'CPA', label: 'CPA' },
 ];
 
 /** Vide → undefined (champ non renseigné, on ne force pas de valeur par défaut). */

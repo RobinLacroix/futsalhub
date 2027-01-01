@@ -43,6 +43,7 @@ import { useAvailability } from '../../../../hooks/useAvailability';
 import { needsConvocationWarning } from '../../../../lib/availability';
 import { AttendancePicker } from '../../../../components/training/AttendancePicker';
 import { attendanceSortRank } from '../../../../components/training/attendance';
+import { editorRoute } from '../../../../components/sessions/sessionUi';
 import { InvitePlayersSheet } from '../../../../components/match/InvitePlayersSheet';
 import { TrainingFeedbackResponsesSheet } from '../../../../components/training/TrainingFeedbackResponsesSheet';
 import { lateDelayLabel, type Training, type Player, type PlayerStatus } from '../../../../types';
@@ -62,7 +63,7 @@ export default function TrainingDetailScreen() {
   const router = useRouter();
   const { theme } = useTheme();
   const c = theme.colors;
-  const { activeTeamId, activeTeam, teams } = useActiveTeam();
+  const { activeTeamId, activeTeam, teams, canEditTeam } = useActiveTeam();
   const { activeSeason } = useActiveSeason();
   // Portée club et non équipe : la feuille d'invitation propose des joueurs
   // d'autres équipes, qui n'auraient sinon aucune pastille.
@@ -473,13 +474,13 @@ export default function TrainingDetailScreen() {
             onPress={() => router.push(`/(tabs)/calendar/training/edit/${trainingId}` as never)}
             style={styles.editBtn}
           />
-          {training.session_id ? (
+          {training.session_id || canEditTeam(training.team_id ?? '') ? (
             <Button
-              label="Voir le contenu de la séance"
+              label={training.session_id ? 'Voir le contenu de la séance' : 'Préparer la séance'}
               icon="albums-outline"
               variant="secondary"
               block
-              onPress={() => router.push(`/(tabs)/sessions/${training.session_id}` as never)}
+              onPress={() => router.push(editorRoute({ sessionId: training.session_id, entrainement: training.id }))}
             />
           ) : null}
           <Button

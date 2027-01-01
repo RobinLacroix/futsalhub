@@ -1,6 +1,6 @@
-import { TeamDashboardView } from '../../../components/TeamDashboardView';
+import { Redirect } from 'expo-router';
 
-/** Enveloppe de route. Le contenu vit dans `components/TeamDashboardView`. */
+/** Ancienne route : la partie séances vit dans l'Effectif. Conservée pour ne casser aucun lien profond. */
 export default function DashboardScreen() {
-  return <TeamDashboardView />;
+  return <Redirect href="/(tabs)/squad" />;
 }

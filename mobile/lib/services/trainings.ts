@@ -1,5 +1,6 @@
 import { supabase } from '../supabase';
 import type { Training, PlayerStatus } from '../../types';
+import type { SessionTheme } from '../sessionPlan';
 
 /** @param season si fourni, ne renvoie que les entraînements de cette saison ("YYYY-YYYY"). */
 export async function getTrainingsByTeam(teamId: string, season?: string): Promise<Training[]> {
@@ -56,8 +57,8 @@ export async function getTrainingsForCalendar(teamId: string, season?: string): 
 export interface CreateTrainingInput {
   date: Date;
   location?: string;
-  /** Un des 4 thèmes : Offensif, Défensif, Transition, Supériorité */
-  theme: 'Offensif' | 'Défensif' | 'Transition' | 'Supériorité';
+  /** Un des thèmes acceptés par la base. */
+  theme: SessionTheme;
   /** Principe clé (optionnel) */
   key_principle?: string;
   /** Ids des joueurs convoqués (seuls eux verront la séance dans leur calendrier). */
@@ -109,7 +110,7 @@ export async function deleteTraining(trainingId: string): Promise<void> {
 export interface UpdateTrainingInput {
   date?: Date;
   location?: string;
-  theme?: 'Offensif' | 'Défensif' | 'Transition' | 'Supériorité';
+  theme?: SessionTheme;
   key_principle?: string;
   /** Durée totale en minutes (45-150). `undefined` = ne pas toucher, `null` = effacer. */
   session_duration?: number | null;
@@ -193,11 +194,61 @@ export async function getTrainingsByTeamIds(teamIds: string[]): Promise<Training
   return data ?? [];
 }
 
-/** Rattache (ou détache avec `null`) une séance de l'assembleur à un entraînement. */
-export async function setTrainingSession(trainingId: string, sessionId: string | null): Promise<void> {
-  const { error } = await supabase
+/**
+ * Rattache (ou détache avec `null`) une séance de l'assembleur à un entraînement, et y reporte sa durée.
+ * Sans droit d'écriture sur l'équipe, la base ne modifie rien et ne signale aucune erreur : d'où le contrôle.
+ */
+export async function setTrainingSession(trainingId: string, sessionId: string | null, duration?: number | null): Promise<void> {
+  const { data, error } = await supabase
     .from('trainings')
-    .update({ session_id: sessionId })
-    .eq('id', trainingId);
+    .update({ session_id: sessionId, ...(duration ? { session_duration: duration } : {}) })
+    .eq('id', trainingId)
+    .select('id');
   if (error) throw error;
+  if (!data?.length) throw new Error("Cet entraînement n'a pas pu être modifié : vérifie tes droits sur cette équipe.");
+}
+
+/** Reporte sur l'entraînement la séance préparée : contenu, thème, intensité visée, durée. */
+export async function updateTrainingPlan(trainingId: string, plan: {
+  sessionId: string; theme: string | null; rpeMin: number | null; rpeMax: number | null; duration: number | null;
+}): Promise<void> {
+  const { data, error } = await supabase
+    .from('trainings')
+    .update({
+      session_id: plan.sessionId,
+      target_rpe_min: plan.rpeMin,
+      target_rpe_max: plan.rpeMax,
+      ...(plan.theme ? { theme: plan.theme } : {}),
+      ...(plan.duration ? { session_duration: plan.duration } : {}),
+    })
+    .eq('id', trainingId)
+    .select('id');
+  if (error) throw error;
+  if (!data?.length) throw new Error("L'entraînement n'a pas pu être modifié : vérifie tes droits sur cette équipe.");
+}
+
+/** Crée un entraînement avec sa séance. Les joueurs de `convokedIds` sont convoqués, donc notifiés. */
+export async function createPlannedTraining(input: {
+  teamId: string; date: Date; location: string; convokedIds: string[]; sessionId: string; keyPrinciple: string;
+  theme: string | null; rpeMin: number | null; rpeMax: number | null; duration: number | null;
+}): Promise<Training> {
+  const { data, error } = await supabase
+    .from('trainings')
+    .insert({
+      team_id: input.teamId,
+      date: input.date.toISOString(),
+      location: input.location.trim() || null,
+      theme: input.theme ?? 'Offensif',
+      key_principle: input.keyPrinciple.trim() || null,
+      attendance: Object.fromEntries(input.convokedIds.map((id) => [id, 'present'])),
+      convoked_players: input.convokedIds.map((id) => ({ id })),
+      session_id: input.sessionId,
+      session_duration: input.duration,
+      target_rpe_min: input.rpeMin,
+      target_rpe_max: input.rpeMax,
+    })
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
 }

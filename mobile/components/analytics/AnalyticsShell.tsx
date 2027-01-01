@@ -8,7 +8,7 @@ import { BackHandler, RefreshControl, ScrollView, StyleSheet, View } from 'react
 import { useTheme } from '../../contexts/ThemeContext';
 import { EmptyState, Text } from '../ui';
 import { Band } from './AnalyticsBand';
-import { DETAIL_TITLES, layoutSize, type DetailKey, type LayoutSize } from './dashboardUi';
+import { DETAIL_NAV_LABELS, DETAIL_TITLES, layoutSize, type DetailKey, type LayoutSize } from './dashboardUi';
 import { SectionBar } from './DetailShell';
 import type { TeamSelection } from './useTeamSelection';
 
@@ -84,7 +84,7 @@ export function AnalyticsShell({ name, selection, empty, emptyText, refreshing, 
           onScroll={(e) => { detailY.current = e.nativeEvent.contentOffset.y; }}
         >
           {band}
-          <SectionBar keys={sectionKeys} detail={detail} size={size} onSelect={openSection} onBack={closeDetail} />
+          <SectionBar keys={sectionKeys} labels={DETAIL_NAV_LABELS} detail={detail} size={size} onSelect={openSection} onBack={closeDetail} />
           <View style={styles.section}>
             <Text variant="title" accessibilityRole="header">{titles[detail]}</Text>
             {section(detail, size, openSection)}

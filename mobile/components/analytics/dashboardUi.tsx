@@ -2,9 +2,9 @@
 
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTheme } from '../../contexts/ThemeContext';
 import { haptics } from '../../lib/design/haptics';
+import { Brick, Muted, type LayoutSize } from '../dashboard/bricks';
 import { Text } from '../ui';
 
 /** Sections qu'une brique peut ouvrir. */
@@ -29,9 +29,7 @@ export const DETAIL_NAV_LABELS: Record<DetailKey, string> = {
   shots: 'Zones de tir', players: 'Joueurs', combos: 'Associations', scenarios: 'Scénario',
 };
 
-/** Place disponible pour l'Analyse, barre latérale déduite : téléphone, tablette en portrait, en paysage. */
-export type LayoutSize = 'phone' | 'medium' | 'wide';
-export const layoutSize = (width: number): LayoutSize => (width >= 860 ? 'wide' : width >= 560 ? 'medium' : 'phone');
+export { layoutSize, Muted, type LayoutSize } from '../dashboard/bricks';
 
 export const RESULT_LETTER = { W: 'V', D: 'N', L: 'D' } as const;
 export const shortDate = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
@@ -50,10 +48,6 @@ export function useResultColors() {
   return { W: c.positive.default, D: c.warning.default, L: c.negative.default };
 }
 
-export const Muted = ({ children, style }: { children: React.ReactNode; style?: React.ComponentProps<typeof Text>['style'] }) => (
-  <Text variant="caption" tone="secondary" style={style}>{children}</Text>
-);
-
 // ─── Brique ───────────────────────────────────────────────────────────────────
 
 export function Tile({ detail, title, hint, summary, onOpen, style, children }: {
@@ -66,27 +60,7 @@ export function Tile({ detail, title, hint, summary, onOpen, style, children }: 
   style?: StyleProp<ViewStyle>;
   children: React.ReactNode;
 }) {
-  const c = useTheme().theme.colors;
-  return (
-    <Pressable
-      onPress={() => { haptics.tapLight(); onOpen(detail); }}
-      accessibilityRole="button"
-      accessibilityLabel={`${title}. ${summary}`}
-      accessibilityHint="Ouvre le détail"
-      style={({ pressed }) => [
-        styles.tile,
-        { backgroundColor: pressed ? c.bg.sunken : c.bg.surface, borderColor: pressed ? c.accent.border : c.border.subtle },
-        style,
-      ]}
-    >
-      <View style={styles.tileHead}>
-        <Text variant="callout" weight="700" numberOfLines={1} style={styles.shrink}>{title}</Text>
-        <View style={styles.hint}>{typeof hint === 'string' ? <Muted>{hint}</Muted> : hint}</View>
-        <Ionicons name="chevron-forward" size={14} color={c.text.tertiary} />
-      </View>
-      {children}
-    </Pressable>
-  );
+  return <Brick title={title} hint={hint} summary={summary} onPress={() => onOpen(detail)} style={style}>{children}</Brick>;
 }
 
 export function LegendItem({ color, label }: { color: string; label: string }) {
@@ -325,12 +299,7 @@ export function DataTable<R>({ rows, lead, columns, rowKey, empty, rowHeight = 5
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  shrink: { flexShrink: 1 },
   right: { textAlign: 'right' },
-
-  tile: { borderRadius: 12, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 10, gap: 6, minWidth: 0 },
-  tileHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  hint: { flexGrow: 1, flexDirection: 'row', justifyContent: 'flex-end' },
 
   legend: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },

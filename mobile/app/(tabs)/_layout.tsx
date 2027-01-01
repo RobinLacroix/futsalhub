@@ -19,7 +19,7 @@
  */
 
 import { useState } from 'react';
-import { Tabs } from 'expo-router';
+import { Tabs, useSegments } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { View, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -42,6 +42,7 @@ import { PRIMARY_DESTINATIONS } from '../../lib/navigation';
  * propre layout) ou n'affichent pas de barre.
  */
 const HIDDEN_ROUTE_TITLES: Record<string, string> = {
+  tracker: 'Tracker',
   'choose-team': 'Choisir une équipe',
   'create-club': 'Créer un club',
   'join-club-staff': 'Rejoindre un club',
@@ -107,6 +108,9 @@ const HIDDEN_ROUTES = [
 
 function TabsLayoutContent() {
   const isTablet = useIsTablet();
+  // Rapport et correction des actions ont l'en-tête de leur pile, avec le retour : pas deux barres.
+  const segments: string[] = useSegments();
+  const ownHeader = segments[1] === 'tracker' && segments.length > 3;
   const insets = useSafeAreaInsets();
   const { theme } = useTheme();
   const { counts } = useNotifications();
@@ -214,6 +218,7 @@ function TabsLayoutContent() {
           options={{
             href: null,
             title: HIDDEN_ROUTE_TITLES[name],
+            headerShown: !isTablet && !(name === 'tracker' && ownHeader),
             headerRight: NO_SEASON_ROUTES.has(name) ? () => null : undefined,
           }}
         />

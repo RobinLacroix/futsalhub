@@ -34,6 +34,15 @@ export interface SessionMeta {
   phase?: LearningPhase;
   effectif?: string;
   dureeTotaleMin: number;
+  /** Intensité visée (RPE 1 à 10), reprise par l'entraînement préparé. */
+  rpeMin?: number | null;
+  rpeMax?: number | null;
+  /** Temps de gymnase disponible, en minutes. */
+  creneauMin?: number;
+  /** Mise en avant dans les modèles du menu Séances. */
+  modele?: boolean;
+  /** Trace d'une séance réalisée, modifiée depuis : gardée pour le calendrier, absente de la bibliothèque. */
+  figee?: boolean;
 }
 
 export interface TrainingSessionRecord {
@@ -77,13 +86,14 @@ export function normalizeSessionBlocks(raw: unknown): SessionBlock[] {
   });
 }
 
-/** Migre l'ancien SessionMeta (theme/objectif/phaseCible/intensite/philosophyTags) vers le nouveau. Les champs non repris ici sont perdus au prochain enregistrement. */
+/** Migre l'ancien SessionMeta (sans `principe`) vers le nouveau. Un champ inconnu du mobile est gardé : il serait perdu au prochain enregistrement. */
 function normalizeSessionMeta(raw: unknown): SessionMeta {
   const m = (raw ?? {}) as Record<string, unknown>;
   const objectif = typeof m.objectif === 'string' ? m.objectif : undefined;
   const dureeTotaleMin = typeof m.dureeTotaleMin === 'number' ? m.dureeTotaleMin : 0;
   if (typeof m.principe === 'string') {
     return {
+      ...m,
       objectif,
       principe: m.principe,
       moyen: typeof m.moyen === 'string' ? m.moyen : undefined,
@@ -94,6 +104,7 @@ function normalizeSessionMeta(raw: unknown): SessionMeta {
     };
   }
   return {
+    ...m,
     objectif,
     principe: '',
     theme: typeof m.theme === 'string' ? m.theme : undefined,

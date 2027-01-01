@@ -51,6 +51,7 @@ import PainReportModal, { type PainReportEditing } from './PainReportModal';
 import { INTENSITY_COLORS, INTENSITY_LABELS, zoneLabel } from '../lib/painMap';
 import { Text, Button, Badge, EmptyState, Sheet, SkeletonList } from './ui';
 import { positionStyle, strongFootLabel } from './players/positions';
+import { ClubTrainedMark } from './players/ClubTrainedMark';
 import { fmPalette, sessionColor, type FMPalette, type SessionStatus } from './players/fmPalette';
 import { PlayerAccountLink } from './players/PlayerAccountLink';
 import { PlayerTestsSection } from './players/PlayerTestsSection';
@@ -994,6 +995,12 @@ export function PlayerDetailView({
                 {player.birth_date ? `${calcAge(player.birth_date)} ans · ` : ''}
                 {strongFootLabel(player.strong_foot)}
               </Text>
+              {player.club_trained && (
+                <View style={styles.trained}>
+                  <ClubTrainedMark color="#5EEAD4" />
+                  {!phone && <Text variant="caption" color="#5EEAD4">Formé au club</Text>}
+                </View>
+              )}
               {player.status && player.status !== 'Actif' && (
                 <View
                   style={[
@@ -1251,7 +1258,8 @@ const makeStyles = (p: FMPalette) =>
       alignItems: 'center',
     },
     identity: { flex: 1, gap: 1 },
-    tagRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 4 },
+    trained: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  tagRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 4 },
     posBadge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, borderWidth: 1 },
     statusBadge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, borderWidth: 1 },
 

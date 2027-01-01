@@ -19,13 +19,14 @@ import {
 import { DateTimeField, hasNativePicker } from '../../../../../components/match/DateTimeField';
 import type { Training } from '../../../../../types';
 
-type TrainingTheme = 'Offensif' | 'Défensif' | 'Transition' | 'Supériorité';
+type TrainingTheme = 'Offensif' | 'Défensif' | 'Transition' | 'Supériorité' | 'CPA';
 
 const THEME_OPTIONS: readonly ChipOption<TrainingTheme>[] = [
   { value: 'Offensif', label: 'Offensif' },
   { value: 'Défensif', label: 'Défensif' },
   { value: 'Transition', label: 'Transition' },
   { value: 'Supériorité', label: 'Supériorité' },
+  { value: 'CPA', label: 'CPA' },
 ];
 
 /** Vide → undefined (champ non renseigné, on ne force pas de valeur par défaut). */

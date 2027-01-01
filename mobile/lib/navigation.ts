@@ -28,10 +28,8 @@ export interface NavDestination {
  * Destinations principales, exposées en tab bar sur iPhone.
  *
  * Cinq au maximum : au-delà, les libellés se tronquent et les cibles tactiles
- * passent sous le seuil confortable. `Dashboard`, `Tracker` et `Analytics` ont
- * été fusionnés sous `Analyse` (voir `app/(tabs)/analyse.tsx`) : pour un
- * utilisateur, « Dashboard » et « Analytics » sont des synonymes, et les trois
- * consommaient trois places pour une seule idée, « voir mes données ».
+ * passent sous le seuil confortable. Les matchs se lisent dans `Analyse`, les
+ * séances (présence, assiduité, thèmes) dans `Effectif`.
  */
 export const PRIMARY_DESTINATIONS: readonly NavDestination[] = [
   {
@@ -56,7 +54,7 @@ export const PRIMARY_DESTINATIONS: readonly NavDestination[] = [
     route: '/(tabs)/squad',
     icon: 'people-outline',
     iconActive: 'people',
-    description: 'Joueurs, suivi individuel, santé',
+    description: 'Joueurs, présence, suivi individuel',
   },
   {
     key: 'analyse',
@@ -92,7 +90,7 @@ export const SECONDARY_DESTINATIONS: readonly NavDestination[] = [
     route: '/(tabs)/sessions',
     icon: 'list-outline',
     iconActive: 'list',
-    description: 'Assembler et gérer les séances du club',
+    description: 'Préparer la semaine, réutiliser une séance',
   },
   {
     key: 'tracker',

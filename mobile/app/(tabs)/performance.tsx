@@ -15,23 +15,24 @@
  * `resolveRoster`, et jamais l'inverse. Afficher les seules lignes de la table
  * annoncerait « 4 disponibles » sur un effectif de 18.
  *
- * ## Pourquoi ici et pas dans l'onglet Analyse
+ * ## Mise en page
  *
- * Les segments d'`Analyse` restent montés : une quatrième vue lourde
- * renchérirait chaque ouverture de l'onglet, pour un écran qu'on consulte deux
- * fois par semaine. Il vit donc dans « Plus », comme Partages et Équipes.
+ * Le tableau de bord (`components/performance/PerformanceDashboard.tsx`) tient sur
+ * une page ; chaque brique ouvre sa section à la même place, comme dans l'Analyse.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { View, Pressable } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BackHandler, View, Pressable, RefreshControl, ScrollView } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTheme } from '../../contexts/ThemeContext';
-import { useIsTablet } from '../../hooks/useIsTablet';
 import { useActiveTeam } from '../../contexts/ActiveTeamContext';
 import { useActiveSeason } from '../../contexts/ActiveSeasonContext';
 import { haptics } from '../../lib/design/haptics';
 import { Screen, Section, Card, Text, Badge, Button, EmptyState, SkeletonList, ChipGroup, type ChipOption } from '../../components/ui';
+import { useLayoutSize } from '../../components/dashboard/bricks';
+import { SectionBar } from '../../components/analytics/DetailShell';
+import { PERFORMANCE_DETAILS, PerformanceBand, PerformanceDashboard, type PerformanceDetail } from '../../components/performance/PerformanceDashboard';
 import { PlayerIdentity } from '../../components/players/PlayerIdentity';
 import { POSITIONS } from '../../components/players/positions';
 import { AvailabilitySheet } from '../../components/performance/AvailabilitySheet';
@@ -62,12 +63,8 @@ import { buildWeeklyLoads, type MatrixRow, type TrainingLoadRow, type WeeklyLoad
 import type { PhysicalTestResult, PhysicalTestSession, PhysicalTestType } from '../../lib/physicalTests';
 import {
   AVAILABILITY_META,
-  GROUP_LABELS,
-  GROUP_ORDER,
   countByGroup,
-  countByStatus,
   daysBetween,
-  groupOf,
   infirmary,
   recurrenceCount,
   resolveRoster,
@@ -76,7 +73,6 @@ import {
   PAIN_SIGNAL_DEFAULTS,
   SIDE_LABELS,
   type AvailabilityRow,
-  type AvailabilityStatus,
   type AvailabilityTone,
   type PainSignalRow,
   type ResolvedPlayer,
@@ -86,25 +82,19 @@ import type { ThemeColors } from '../../lib/design/tokens';
 import type { ClubPainReportGroup, Player } from '../../types';
 import { PlayerLink, useOpenPlayer } from '../../components/players/PlayerLink';
 
-type PerformanceTab = 'infirmerie' | 'charge' | 'tests';
+const DETAIL_NAV_LABELS: Record<PerformanceDetail, string> = {
+  disponibilite: 'Disponibilité',
+  charge: 'Charge',
+  douleurs: 'Douleurs',
+  tests: 'Tests',
+};
+const isDetail = (value: string | undefined): value is PerformanceDetail => (PERFORMANCE_DETAILS as readonly string[]).includes(value ?? '');
 
-/**
- * Onglets de section, au style de la barre principale d'Analyse
- * (`AnalyticsView.tsx`, `mainTabBar`/`mainTabItem`) : piste sombre, segments
- * égaux, icône + libellé. Pas de `ChipGroup` ici — le style demandé (piste
- * pleine largeur, segments actifs surélevés) n'est pas celui de ce composant
- * partagé, qui reste par ailleurs le bon choix pour la catégorie de tests
- * plus bas, un sous-filtre secondaire.
- */
-const SECTION_TABS: readonly {
-  value: PerformanceTab;
-  label: string;
-  icon: 'medkit-outline' | 'barbell-outline' | 'stopwatch-outline';
-}[] = [
-  { value: 'infirmerie', label: 'Infirmerie', icon: 'medkit-outline' },
-  { value: 'charge', label: "Charge d'entraînement", icon: 'barbell-outline' },
-  { value: 'tests', label: 'Tests physiques', icon: 'stopwatch-outline' },
-];
+/** Séances de la vue par joueur. Le tableau de bord remonte plus loin, jusqu'aux derniers rendez-vous qui ont des réponses. */
+const MATRIX_SESSIONS = 5;
+const MATRIX_LOOKBACK = 30;
+/** Déclarations listées dans le détail, les plus récentes d'abord. */
+const MAX_REPORTS = 30;
 
 /** Charge : vue d'équipe (agrégée) ou d'un joueur (son RPE, pas une moyenne). */
 type LoadScope = 'equipe' | 'joueur';
@@ -163,12 +153,6 @@ function badgeTone(tone: AvailabilityTone): 'positive' | 'warning' | 'negative' 
   if (tone === 'warning' || tone === 'injury') return 'warning';
   return 'neutral';
 }
-
-/**
- * Extraction des quatre panneaux de l'onglet Infirmerie en composants : le
- * rendu tablette les pose en deux colonnes, le rendu téléphone les empile.
- * Sans extraction, la même liste de cartes existerait deux fois dans le JSX.
- */
 
 function InfirmarySection({
   outList,
@@ -299,7 +283,7 @@ function SignalsSection({ signals }: { signals: PainSignalRow[] }) {
                   {span <= 1 ? ' le même jour' : ` en ${span} jours`}
                 </Text>
                 <Text variant="caption" tone="tertiary" numeric>
-                  Intensité moyenne déclarée {signal.avg_intensity.toFixed(1)} sur 3
+                  Intensité moyenne déclarée {signal.avg_intensity.toFixed(1).replace('.', ',')} sur 10
                 </Text>
               </Card>
             );
@@ -321,13 +305,13 @@ function ReportsSection({
   return (
     <Section
       title="Déclarations des joueurs"
-      subtitle={`${reports.length} récente${reports.length > 1 ? 's' : ''} · 7 derniers jours`}
+      subtitle={reports.length === MAX_REPORTS ? `${MAX_REPORTS} plus récentes` : undefined}
     >
       {reports.length === 0 ? (
         <EmptyState
           icon="body-outline"
-          title="Aucune déclaration récente"
-          description="Les signalements de douleur des 7 derniers jours apparaîtront ici."
+          title="Aucune déclaration"
+          description="Les douleurs signalées par les joueurs apparaîtront ici."
           compact
         />
       ) : (
@@ -450,13 +434,13 @@ function EffectifGrid({
 export default function PerformanceScreen() {
   const { theme } = useTheme();
   const c = theme.colors;
-  const isTablet = useIsTablet();
+  const { size, onLayout } = useLayoutSize();
   const router = useRouter();
   const openPlayer = useOpenPlayer();
   const { activeTeamId, activeTeam } = useActiveTeam();
   const { activeSeason, clubSeason } = useActiveSeason();
-  // Raccourci depuis Analyse > Séance : ?tab=charge ouvre directement l'onglet.
-  const params = useLocalSearchParams<{ tab?: string }>();
+  // Lien de l'accueil : ?detail=charge ouvre directement la section.
+  const params = useLocalSearchParams<{ detail?: string }>();
 
   const [clubId, setClubId] = useState<string | null>(null);
   const [players, setPlayers] = useState<Player[]>([]);
@@ -475,11 +459,8 @@ export default function PerformanceScreen() {
   // Filtre par poste : demandé par le préparateur physique pour sortir les
   // gardiens (poste à part) de la moyenne RPE/tests. Vide = tous les postes.
   const [positionFilter, setPositionFilter] = useState<string[]>([]);
-  const [tab, setTab] = useState<PerformanceTab>(
-    (['infirmerie', 'charge', 'tests'] as const).includes(params.tab as PerformanceTab)
-      ? (params.tab as PerformanceTab)
-      : 'infirmerie',
-  );
+  const [detail, setDetail] = useState<PerformanceDetail | null>(null);
+  const scroll = useRef<ScrollView>(null);
 
   // Charge : équipe (agrégée, `weeks`/`sessions` ci-dessus) ou un joueur — même
   // moteur de calcul (`buildWeeklyLoads`), deux sources de données.
@@ -498,6 +479,30 @@ export default function PerformanceScreen() {
   const [testTypes, setTestTypes] = useState<PhysicalTestType[]>([]);
   const [testSessions, setTestSessions] = useState<PhysicalTestSession[]>([]);
   const [testResults, setTestResults] = useState<PhysicalTestResult[]>([]);
+
+  // Consommé puis effacé : l'écran reste monté, le même lien doit pouvoir rouvrir la section.
+  useEffect(() => {
+    if (!isDetail(params.detail)) return;
+    setDetail(params.detail);
+    router.setParams({ detail: undefined });
+  }, [params.detail, router]);
+
+  useEffect(() => { scroll.current?.scrollTo({ y: 0, animated: false }); }, [detail]);
+
+  // Fermeture : le tableau de bord montre toujours toute l'équipe, les réglages de lecture repartent à zéro.
+  const closeDetail = useCallback(() => {
+    setDetail(null);
+    setLoadScope('equipe');
+    setPositionFilter((prev) => (prev.length > 0 ? [] : prev));
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!detail) return;
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => { closeDetail(); return true; });
+      return () => sub.remove();
+    }, [detail, closeDetail]),
+  );
 
   const load = useCallback(async () => {
     try {
@@ -552,8 +557,10 @@ export default function PerformanceScreen() {
     }
   }, [clubId, activeTeamId, activeSeason, positionFilter]);
 
+  // Autre équipe ou autre saison : ne pas laisser les anciens chiffres sous le nouveau nom.
+  useEffect(() => { setLoading(true); }, [activeTeamId, activeSeason]);
+
   useEffect(() => {
-    setLoading(true);
     load().finally(() => setLoading(false));
   }, [load]);
 
@@ -574,7 +581,7 @@ export default function PerformanceScreen() {
     }
     let cancelled = false;
     const range = seasonDateRange(activeSeason);
-    getTeamTrainingLoadMatrix(clubId, activeTeamId, 5, { from: range.from, to: range.to })
+    getTeamTrainingLoadMatrix(clubId, activeTeamId, MATRIX_LOOKBACK, { from: range.from, to: range.to })
       .then((loadRows) => {
         if (!cancelled) setMatrixRows(loadRows);
       })
@@ -680,10 +687,11 @@ export default function PerformanceScreen() {
 
   // `LoadMatrixSection` recalcule sa propre moyenne équipe à partir des lignes
   // reçues : filtrer l'entrée suffit.
-  const filteredMatrixRows = useMemo(
-    () => (filteredPlayerIds ? matrixRows.filter((r) => filteredPlayerIds.has(r.player_id)) : matrixRows),
-    [matrixRows, filteredPlayerIds],
-  );
+  const filteredMatrixRows = useMemo(() => {
+    const dates = new Map(matrixRows.map((r) => [r.training_id, r.session_date]));
+    const latest = new Set([...dates].sort((a, b) => b[1].localeCompare(a[1])).slice(0, MATRIX_SESSIONS).map(([id]) => id));
+    return matrixRows.filter((r) => latest.has(r.training_id) && (!filteredPlayerIds || filteredPlayerIds.has(r.player_id)));
+  }, [matrixRows, filteredPlayerIds]);
 
   // `TestOverviewSection` construit sa moyenne équipe à partir de `results`
   // (pas de `players`) : les deux doivent être filtrés pour rester cohérents.
@@ -697,22 +705,7 @@ export default function PerformanceScreen() {
   );
 
   const groupCounts = useMemo(() => countByGroup(resolved), [resolved]);
-  const statusCounts = useMemo(() => countByStatus(resolved), [resolved]);
   const outList = useMemo(() => infirmary(resolved), [resolved]);
-  // Le fil de déclarations n'a de valeur que récent : au-delà d'une semaine, une
-  // douleur signalée est soit résolue soit déjà remontée en infirmerie — la
-  // garder ici ne ferait qu'allonger la liste sans rien dire de la semaine en cours.
-  const recentReports = useMemo(() => {
-    const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
-    return reports.filter((r) => new Date(r.reported_at).getTime() >= cutoff);
-  }, [reports]);
-  // Retard de retour : le signal le plus actionnable de l'écran, mais jusqu'ici
-  // enterré dans le texte de chaque carte Infirmerie — jamais compté nulle part.
-  const lateReturns = useMemo(
-    () => outList.filter((e) => (e.row?.days_until_return ?? 0) < 0).length,
-    [outList],
-  );
-
   // Récidive : un épisode isolé n'a rien à signaler, un 2e sur la même zone en
   // a. Une RPC par joueur en infirmerie avec zone renseignée — l'infirmerie
   // compte des unités, jamais des dizaines, l'appel N+1 est sans conséquence.
@@ -755,84 +748,7 @@ export default function PerformanceScreen() {
     );
   }
 
-  return (
-    <>
-      <Screen
-        onRefresh={handleRefresh}
-        refreshing={refreshing}
-        contentContainerStyle={{ gap: theme.space.lg }}
-      >
-        {error && (
-          <Card variant="raised" padding="md">
-            <Text variant="body" color={c.negative.default}>
-              {error}
-            </Text>
-          </Card>
-        )}
-
-        {!activeTeamId && (
-          <Card variant="flat" padding="md">
-            <Text variant="caption" tone="tertiary">
-              Sélectionne une équipe pour voir la disponibilité de son effectif. Sans équipe
-              active, seuls les états déjà saisis s&apos;affichent.
-            </Text>
-          </Card>
-        )}
-
-        {/* ── Onglets ───────────────────────────────────────────────────── */}
-        <View
-          style={{
-            flexDirection: 'row',
-            borderRadius: theme.radius.md,
-            padding: 3,
-            gap: 2,
-            backgroundColor: c.bg.sunken,
-          }}
-          accessibilityRole="tablist"
-        >
-          {SECTION_TABS.map((t) => {
-            const active = tab === t.value;
-            return (
-              <Pressable
-                key={t.value}
-                onPress={() => {
-                  if (active) return;
-                  haptics.select();
-                  setTab(t.value);
-                }}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={t.label}
-                style={{
-                  flex: 1,
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 2,
-                  minHeight: 52,
-                  paddingVertical: 6,
-                  borderRadius: theme.radius.sm,
-                  borderWidth: 1,
-                  borderColor: active ? c.border.subtle : 'transparent',
-                  backgroundColor: active ? c.bg.surface : 'transparent',
-                }}
-              >
-                <Ionicons name={t.icon} size={16} color={active ? c.accent.default : c.text.secondary} />
-                <Text
-                  variant="caption"
-                  weight="600"
-                  tone={active ? 'accent' : 'secondary'}
-                  numberOfLines={2}
-                  style={{ textAlign: 'center', fontSize: 11, lineHeight: 13 }}
-                >
-                  {t.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        {(tab === 'charge' || tab === 'tests') && (
+  const positionChips = (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: theme.space.xs }}>
             <Text variant="caption" tone="tertiary">Postes</Text>
             {POSITIONS.map(({ key, label }) => {
@@ -872,49 +788,62 @@ export default function PerformanceScreen() {
               </Pressable>
             )}
           </View>
+  );
+
+  const showPlayerLoad = (playerId: string) => {
+    setLoadScope('joueur');
+    setLoadPlayerId(playerId);
+    setDetail('charge');
+  };
+
+  const dashboard = size && (
+    <>
+      <PerformanceBand
+        size={size} hasTeam={!!activeTeamId} groupCounts={groupCounts} outList={outList} signals={signals} onOpen={setDetail}
+        title={activeTeam?.name ?? 'Toutes équipes'} subtitle={activeTeam ? `Performance, ${players.length} joueur${players.length > 1 ? 's' : ''}` : 'Performance'}
+      />
+      <PerformanceDashboard
+        size={size} hasTeam={!!activeTeamId} outList={outList} signals={signals} windowDays={PAIN_SIGNAL_DEFAULTS.windowDays} reports={reports}
+        loadRows={loadRows} matrixRows={matrixRows} players={players}
+        testTypes={testTypes} testSessions={testSessions} testResults={testResults} onOpen={setDetail}
+      />
+    </>
+  );
+
+  return (
+    <>
+      <ScrollView
+        ref={scroll}
+        onLayout={onLayout}
+        style={{ flex: 1, backgroundColor: c.bg.canvas }}
+        contentContainerStyle={{ gap: detail ? theme.space.lg : 8, paddingTop: detail ? 0 : theme.space.sm, paddingBottom: theme.space.huge, paddingHorizontal: size === 'phone' ? 12 : theme.space.lg }}
+        stickyHeaderIndices={detail ? [0] : undefined}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={c.accent.default} colors={[c.accent.default]} progressBackgroundColor={c.bg.surface} />}
+      >
+        {detail && size ? <SectionBar keys={PERFORMANCE_DETAILS} labels={DETAIL_NAV_LABELS} detail={detail} size={size} onSelect={setDetail} onBack={closeDetail} /> : null}
+
+        {error && (
+          <Card variant="raised" padding="md">
+            <Text variant="body" color={c.negative.default}>
+              {error}
+            </Text>
+          </Card>
         )}
 
-        {tab === 'infirmerie' && (
+        {!activeTeamId && (
+          <Card variant="flat" padding="md">
+            <Text variant="caption" tone="tertiary">
+              Sélectionne une équipe pour voir la disponibilité de son effectif. Sans équipe
+              active, seuls les états déjà saisis s&apos;affichent.
+            </Text>
+          </Card>
+        )}
+
+        {!detail && dashboard}
+
+        {detail === 'disponibilite' && (
           <>
-            {/* ── Bandeau ─────────────────────────────────────────────────── */}
-            <View style={{ flexDirection: 'row', gap: theme.space.sm }}>
-              {GROUP_ORDER.map((group) => {
-                const tone =
-                  group === 'apte' ? 'positive' : group === 'reprise' ? 'warning' : 'injury';
-                return (
-                  <Card key={group} variant="raised" padding="md" style={{ flex: 1 }}>
-                    <Text variant="display" color={toneColor(tone as AvailabilityTone, c)} numeric>
-                      {groupCounts[group]}
-                    </Text>
-                    <Text variant="caption" tone="secondary" weight="600">
-                      {GROUP_LABELS[group]}
-                    </Text>
-                  </Card>
-                );
-              })}
-            </View>
-
-            {/* Ce qui demande une action cette semaine, pas juste un état — le
-                reste de l'écran détaille, cette ligne priorise. */}
-            {(lateReturns > 0 || signals.length > 0) && (
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.space.xs }}>
-                {lateReturns > 0 && (
-                  <Badge
-                    icon="time-outline"
-                    tone="warning"
-                    label={`${lateReturns} retour${lateReturns > 1 ? 's' : ''} en retard`}
-                  />
-                )}
-                {signals.length > 0 && (
-                  <Badge
-                    icon="pulse-outline"
-                    tone="negative"
-                    label={`${signals.length} signal${signals.length > 1 ? 'aux' : ''} précoce${signals.length > 1 ? 's' : ''}`}
-                  />
-                )}
-              </View>
-            )}
-
             {/* Le rappel qui évite le contresens le plus probable de l'écran. */}
             <Text variant="caption" tone="tertiary">
               Un joueur sans statut saisi compte comme disponible. {players.length} joueurs dans
@@ -922,62 +851,21 @@ export default function PerformanceScreen() {
               état enregistré.
             </Text>
 
-            {/* ── Infirmerie · Signaux · Déclarations ─────────────────────────
-                Sur tablette, deux colonnes côte à côte au lieu d'un empilement
-                vertical : c'est ce qui donne l'aspect dashboard et évite de
-                scroller trois écrans pour un point qu'on consulte en 30 s. */}
-            {isTablet ? (
-              <View style={{ flexDirection: 'row', gap: theme.space.lg, alignItems: 'flex-start' }}>
-                <View style={{ flex: 3, minWidth: 0 }}>
-                  <InfirmarySection
-                    outList={outList}
-                    recurrence={recurrence}
-                    onEdit={setEditing}
-                    onViewLoad={(playerId) => {
-                      setTab('charge');
-                      setLoadScope('joueur');
-                      setLoadPlayerId(playerId);
-                    }}
-                  />
-                </View>
-                <View style={{ flex: 2, minWidth: 0, gap: theme.space.lg }}>
-                  <SignalsSection signals={signals} />
-                  <ReportsSection
-                    reports={recentReports}
-                    onOpenPlayer={openPlayer}
-                  />
-                </View>
-              </View>
-            ) : (
-              <>
-                <InfirmarySection
-                  outList={outList}
-                  recurrence={recurrence}
-                  onEdit={setEditing}
-                  onViewLoad={(playerId) => {
-                    setTab('charge');
-                    setLoadScope('joueur');
-                    setLoadPlayerId(playerId);
-                  }}
-                />
-                <SignalsSection signals={signals} />
-                <ReportsSection
-                  reports={recentReports}
-                  onOpenPlayer={openPlayer}
-                />
-              </>
-            )}
-
-            {/* ── Effectif ──────────────────────────────────────────────────
-                Toujours affiché en entier (plus de Tout voir/Réduire) : la
-                grille pleine largeur absorbe l'effectif complet sans scroll
-                disproportionné. */}
-            <EffectifGrid resolved={resolved} isTablet={isTablet} onEdit={setEditing} />
+            <InfirmarySection outList={outList} recurrence={recurrence} onEdit={setEditing} onViewLoad={showPlayerLoad} />
+            <EffectifGrid resolved={resolved} isTablet={size !== 'phone'} onEdit={setEditing} />
           </>
         )}
 
-        {tab === 'charge' && (
+        {detail === 'douleurs' && (
           <>
+            <SignalsSection signals={signals} />
+            <ReportsSection reports={reports.slice(0, MAX_REPORTS)} onOpenPlayer={openPlayer} />
+          </>
+        )}
+
+        {detail === 'charge' && (
+          <>
+            {loadScope === 'equipe' && positionChips}
             {/* ── Équipe / joueur ─────────────────────────────────────────── */}
             <ChipGroup
               label="Vue de la charge"
@@ -1048,14 +936,16 @@ export default function PerformanceScreen() {
             ) : loadingPlayerLoad ? (
               <SkeletonList rows={3} />
             ) : (
-              <Section title="Charge d'entraînement" subtitle="12 dernières semaines · 6 dernières séances">
+              <Section title="Charge d'entraînement" subtitle="Saison · 6 dernières séances">
                 <LoadSection weeks={playerWeeks} rows={playerLoadRows} />
               </Section>
             )}
           </>
         )}
 
-        {tab === 'tests' && clubId && (
+        {detail === 'tests' && clubId && (
+          <>
+          {positionChips}
           <TestOverviewSection
             clubId={clubId}
             teamId={activeTeamId || null}
@@ -1075,8 +965,9 @@ export default function PerformanceScreen() {
             }}
             onOpenSession={(sessionId) => router.push(`/(tabs)/calendar/tests/${sessionId}` as never)}
           />
+          </>
         )}
-      </Screen>
+      </ScrollView>
 
       <AvailabilitySheet
         visible={editing !== null}

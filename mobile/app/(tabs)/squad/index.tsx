@@ -1,3 +1,8 @@
+/**
+ * Effectif : la liste des joueurs, avec deux jeux de colonnes (séances ou matchs), puis
+ * les briques de séance. En paysage sur tablette, elles passent à droite de la liste.
+ */
+
 import { useCallback, useState, useEffect, useMemo } from 'react';
 import { View, StyleSheet, FlatList, RefreshControl, ScrollView, Alert, Pressable } from 'react-native';
 import { Swipeable } from 'react-native-gesture-handler';
@@ -17,13 +22,23 @@ import {
 import { getFeedbackPlayerIds, markPlayerFeedbackRead } from '../../../lib/services/notifications';
 import { haptics } from '../../../lib/design/haptics';
 import { Text, Button, ChipGroup, EmptyState, SkeletonTable, type ChipOption } from '../../../components/ui';
+import { lightColors, type ThemeColors } from '../../../lib/design/tokens';
+import { layoutSize } from '../../../components/dashboard/bricks';
+import { ClubTrainedMark } from '../../../components/players/ClubTrainedMark';
+import { SquadSessionTiles } from '../../../components/squad/SquadSessionTiles';
+import { buildSquadSessions } from '../../../components/squad/sessionStats';
+import { usePlusMinus, useSquadSessionData } from '../../../components/squad/useSquadExtras';
 import { positionRank, positionStyle } from '../../../components/players/positions';
 import { encodePlayerOrder } from '../../../components/players/PlayerSwitcher';
 import type { Player } from '../../../types';
 
 // ─── Modèle de tri ────────────────────────────────────────────────────────────
 
-type SortKey = 'name' | 'position' | 'seances' | 'matches' | 'goals' | 'assists' | 'mvp';
+type Columns = 'seances' | 'matchs';
+type StatKey =
+  | 'seances' | 'attendance' | 'form' | 'absent' | 'late'
+  | 'matches' | 'goals' | 'assists' | 'mvp' | 'plusMinus';
+type SortKey = 'name' | 'position' | StatKey;
 type SortDir = 'asc' | 'desc';
 
 const FILTERS: readonly ChipOption<MatchTypeFilter>[] = [
@@ -33,27 +48,35 @@ const FILTERS: readonly ChipOption<MatchTypeFilter>[] = [
   { value: 'Amical', label: 'Amical' },
 ];
 
-/** Colonnes chiffrées du tableau. `label` reste court : la largeur est de 52 pt. */
-const STAT_COLUMNS: { key: Extract<SortKey, 'seances' | 'matches' | 'goals' | 'assists' | 'mvp'>; label: string; full: string }[] = [
-  { key: 'seances', label: 'SÉA', full: 'séances' },
-  { key: 'matches', label: 'MAT', full: 'matchs' },
-  { key: 'goals', label: 'BUT', full: 'buts' },
-  { key: 'assists', label: 'PD', full: 'passes déc.' },
-  { key: 'mvp', label: 'MVP', full: 'MVP' },
-];
+/** Deux jeux de colonnes. `label` reste court : la largeur est de 42 pt sur téléphone. */
+const COLUMN_SETS: Record<Columns, { key: StatKey; label: string; full: string }[]> = {
+  seances: [
+    { key: 'seances', label: 'SÉA', full: 'séances suivies' },
+    { key: 'attendance', label: 'PRÉS', full: 'part des séances suivies' },
+    { key: 'form', label: 'FORME', full: 'forme physique sur 10, 5 dernières séances' },
+    { key: 'absent', label: 'ABS', full: 'absences' },
+    { key: 'late', label: 'RET', full: 'retards' },
+  ],
+  matchs: [
+    { key: 'matches', label: 'MAT', full: 'matchs' },
+    { key: 'goals', label: 'BUT', full: 'buts' },
+    { key: 'assists', label: 'PD', full: 'passes décisives' },
+    { key: 'mvp', label: 'MVP', full: 'MVP' },
+    { key: 'plusMinus', label: '+/−', full: 'plus-moins, joueur sur le terrain' },
+  ],
+};
 
-const COL_POS = 54;
-// Sur téléphone, 5 colonnes chiffrées grignotaient trop de place sur le nom
-// (raison d'être de la liste) : resserrées, mais pas au point de perdre en
-// lisibilité — deux chiffres doivent toujours tenir sans coupure.
-const COL_STAT_PHONE = 38;
-const COL_STAT_TABLET = 52;
-const ROW_HEIGHT = 56;
+const COL_POS = 52;
+const COL_STAT_PHONE = 42;
+const COL_STAT_TABLET = 60;
+const ROW_HEIGHT = 50;
 
 export default function SquadScreen() {
   const router = useRouter();
   const isTablet = useIsTablet();
-  const colStat = isTablet ? COL_STAT_TABLET : COL_STAT_PHONE;
+  const [width, setWidth] = useState(0);
+  const size = layoutSize(width);
+  const colStat = size === 'phone' ? COL_STAT_PHONE : COL_STAT_TABLET;
   const { theme } = useTheme();
   const c = theme.colors;
   const { activeTeamId, canEditActiveTeam } = useActiveTeam();
@@ -61,6 +84,7 @@ export default function SquadScreen() {
 
   const [players, setPlayers] = useState<Player[]>([]);
   const [stats, setStats] = useState<Record<string, PlayerSquadStat>>({});
+  const [columns, setColumns] = useState<Columns>('seances');
   const [filter, setFilter] = useState<MatchTypeFilter>('all');
   const [sortKey, setSortKey] = useState<SortKey>('name');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
@@ -119,11 +143,39 @@ export default function SquadScreen() {
     }, [])
   );
 
+  const { trainings, feedback, state: sessionState, refresh: refreshSessions } = useSquadSessionData(activeTeamId, activeSeason);
+  const sessions = useMemo(() => buildSquadSessions(players.map((p) => p.id), trainings, feedback), [players, trainings, feedback]);
+  const plusMinus = usePlusMinus(activeTeamId, activeSeason, filter, columns === 'matchs');
+
+  /** Valeur d'une colonne, `null` quand elle est inconnue ou pas encore chargée. */
+  const statOf = useCallback((id: string, key: StatKey): number | null => {
+    const session = sessionState === 'ready' ? sessions.byPlayer.get(id) : undefined;
+    const match = stats[id];
+    switch (key) {
+      case 'seances': return session?.sessions ?? null;
+      case 'attendance': return session?.attendance ?? null;
+      case 'form': return session?.form ?? null;
+      case 'absent': return session?.absent ?? null;
+      case 'late': return session?.late ?? null;
+      case 'plusMinus': return plusMinus?.get(id) ?? null;
+      default: return match?.[key] ?? 0;
+    }
+  }, [sessions, sessionState, stats, plusMinus]);
+
+  const switchColumns = (next: Columns) => {
+    if (next === columns) return;
+    haptics.select();
+    setColumns(next);
+    // Le tri portait sur une colonne qui vient de disparaître.
+    if (sortKey !== 'name' && sortKey !== 'position') { setSortKey('name'); setSortDir('asc'); }
+  };
+
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     loadPlayers();
     loadStats();
-  }, [loadPlayers, loadStats]);
+    void refreshSessions();
+  }, [loadPlayers, loadStats, refreshSessions]);
 
   // ── Tri ───────────────────────────────────────────────────────────────────
 
@@ -139,22 +191,19 @@ export default function SquadScreen() {
   };
 
   const sortedPlayers = useMemo(() => {
-    const empty: PlayerSquadStat = { seances: 0, matches: 0, goals: 0, assists: 0, mvp: 0, unexcusedCount: 0 };
     return [...players].sort((a, b) => {
-      const sA = stats[a.id] ?? empty;
-      const sB = stats[b.id] ?? empty;
       if (sortKey === 'name') {
         const va = `${a.last_name} ${a.first_name}`;
         const vb = `${b.last_name} ${b.first_name}`;
         return sortDir === 'asc' ? va.localeCompare(vb, 'fr') : vb.localeCompare(va, 'fr');
       }
-      const va =
-        sortKey === 'position' ? positionRank(a.position) : sA[sortKey as keyof PlayerSquadStat];
-      const vb =
-        sortKey === 'position' ? positionRank(b.position) : sB[sortKey as keyof PlayerSquadStat];
+      const va = sortKey === 'position' ? positionRank(a.position) : statOf(a.id, sortKey);
+      const vb = sortKey === 'position' ? positionRank(b.position) : statOf(b.id, sortKey);
+      // Une valeur inconnue reste en bas, quel que soit le sens.
+      if (va === null || vb === null) return va === vb ? 0 : va === null ? 1 : -1;
       return sortDir === 'asc' ? va - vb : vb - va;
     });
-  }, [players, stats, sortKey, sortDir]);
+  }, [players, statOf, sortKey, sortDir]);
 
   const removePlayer = useCallback(
     (player: Player, close: () => void) => {
@@ -241,17 +290,18 @@ export default function SquadScreen() {
         hitSlop={{ top: 10, bottom: 10 }}
         style={[
           styles.headCell,
+          align === 'center' && styles.headStat,
           width === 'flex' ? styles.flex : { width },
           align === 'center' ? styles.center : null,
         ]}
       >
-        <Text variant="tableHeader" tone={active ? 'accent' : 'tertiary'}>
+        <Text variant="tableHeader" tone={active ? 'accent' : 'secondary'} numberOfLines={1} maxFontSizeMultiplier={1.2}>
           {label}
         </Text>
         {active && (
           <Ionicons
             name={sortDir === 'asc' ? 'arrow-up' : 'arrow-down'}
-            size={11}
+            size={9}
             color={c.accent.default}
           />
         )}
@@ -259,10 +309,12 @@ export default function SquadScreen() {
     );
   };
 
+  const tiles = <SquadSessionTiles sessions={sessions} players={players} state={sessionState} size={size} />;
+
   // ── Rendu ─────────────────────────────────────────────────────────────────
 
   return (
-    <View style={[styles.root, { backgroundColor: c.bg.canvas }]}>
+    <View style={[styles.root, { backgroundColor: c.bg.canvas }]} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
       {/* Barre d'actions iPad : le Stack ne rend pas de header sur tablette,
           ces actions n'ont donc pas d'autre emplacement possible. */}
       {isTablet && (
@@ -306,35 +358,37 @@ export default function SquadScreen() {
         </View>
       )}
 
-      {/* Filtre de compétition */}
+      <View style={[styles.body, size === 'wide' && styles.bodyWide]}>
+      <View style={styles.flex}>
+      {/* Colonnes affichées, et compétition pour les matchs */}
       <View
         style={[
           styles.filterBar,
           { backgroundColor: c.bg.surface, borderBottomColor: c.border.subtle },
         ]}
       >
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterRow}
-        >
-          <ChipGroup
-            label="Filtrer par compétition"
-            options={FILTERS}
-            value={filter}
-            onChange={setFilter}
-          />
-        </ScrollView>
+        <ColumnSwitch value={columns} onChange={switchColumns} />
+        <View style={styles.flex} />
         <View style={styles.countCell}>
           {statsLoading ? (
             <Ionicons name="sync" size={13} color={c.text.tertiary} />
           ) : (
             <Text variant="caption" tone="tertiary" numeric>
-              {players.length}
+              {`${players.length} joueur${players.length > 1 ? 's' : ''}`}
             </Text>
           )}
         </View>
       </View>
+      {columns === 'matchs' && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={[styles.chips, { backgroundColor: c.bg.surface, borderBottomColor: c.border.subtle }]}
+          contentContainerStyle={styles.filterRow}
+        >
+          <ChipGroup label="Filtrer par compétition" options={FILTERS} value={filter} onChange={setFilter} />
+        </ScrollView>
+      )}
 
       {/* En-tête du tableau */}
       <View
@@ -345,7 +399,7 @@ export default function SquadScreen() {
       >
         {sortHeader('position', 'POS', 'poste', COL_POS, 'center')}
         {sortHeader('name', 'NOM', 'nom', 'flex', 'left')}
-        {STAT_COLUMNS.map((col) => sortHeader(col.key, col.label, col.full, colStat, 'center'))}
+        {COLUMN_SETS[columns].map((col) => sortHeader(col.key, col.label, col.full, colStat, 'center'))}
       </View>
 
       {loading && players.length === 0 ? (
@@ -363,6 +417,7 @@ export default function SquadScreen() {
               colors={[c.accent.default]}
             />
           }
+          ListFooterComponent={size !== 'wide' && players.length > 0 ? <View style={styles.footer}>{tiles}</View> : null}
           ListEmptyComponent={
             <EmptyState
               icon="people-outline"
@@ -383,17 +438,18 @@ export default function SquadScreen() {
             />
           }
           renderItem={({ item, index }) => {
-            const s = stats[item.id] ?? { seances: 0, matches: 0, goals: 0, assists: 0, mvp: 0, unexcusedCount: 0 };
+            const unexcused = stats[item.id]?.unexcusedCount ?? 0;
             const pos = positionStyle(item.position, c);
             const hasFeedback = feedbackPlayerIds.has(item.id);
-            const hasUnexcused = s.unexcusedCount > 0;
+            const hasUnexcused = unexcused > 0;
 
             const a11y = [
               `${item.first_name} ${item.last_name}`,
               pos.label,
-              `${s.seances} séances, ${s.matches} matchs, ${s.goals} buts, ${s.assists} passes déc., ${s.mvp} fois MVP`,
+              item.club_trained ? 'formé au club' : undefined,
+              ...COLUMN_SETS[columns].map((col) => `${col.full} : ${formatStat(col.key, statOf(item.id, col.key))}`),
               hasFeedback ? 'nouveau retour à lire' : undefined,
-              hasUnexcused ? `${s.unexcusedCount} absence ou retard non prévenu` : undefined,
+              hasUnexcused ? `${unexcused} absence ou retard non prévenu` : undefined,
             ]
               .filter(Boolean)
               .join(', ');
@@ -468,9 +524,10 @@ export default function SquadScreen() {
 
                   <View style={[styles.cell, styles.flex, styles.nameCell]}>
                     <View style={styles.nameRow}>
-                      <Text variant="body" weight="700" numberOfLines={1} style={styles.flex}>
+                      <Text variant="body" weight="700" numberOfLines={1} style={styles.shrink}>
                         {item.last_name.toUpperCase()}
                       </Text>
+                      {item.club_trained && <ClubTrainedMark color={c.positive.default} />}
                       {hasFeedback && (
                         <View style={[styles.dot, { backgroundColor: c.negative.default }]} />
                       )}
@@ -483,18 +540,12 @@ export default function SquadScreen() {
                     </Text>
                   </View>
 
-                  {STAT_COLUMNS.map((col) => {
-                    const value = s[col.key];
-                    const isSorted = sortKey === col.key;
+                  {COLUMN_SETS[columns].map((col) => {
+                    const value = statOf(item.id, col.key);
                     return (
                       <View key={col.key} style={[styles.cell, { width: colStat }, styles.center]}>
-                        <Text
-                          variant="tableCell"
-                          tone={isSorted ? 'accent' : value > 0 ? 'primary' : 'tertiary'}
-                          weight={isSorted ? '700' : '500'}
-                          numeric
-                        >
-                          {value}
+                        <Text variant="tableCell" color={statColor(col.key, value, c)} weight={sortKey === col.key ? '800' : '600'} numeric numberOfLines={1} maxFontSizeMultiplier={1.2}>
+                          {formatStat(col.key, value)}
                         </Text>
                       </View>
                     );
@@ -505,6 +556,51 @@ export default function SquadScreen() {
           }}
         />
       )}
+      </View>
+      {size === 'wide' && (
+        <ScrollView style={[styles.aside, { borderLeftColor: c.border.subtle }]} contentContainerStyle={styles.asideContent} showsVerticalScrollIndicator={false}>
+          {tiles}
+        </ScrollView>
+      )}
+      </View>
+    </View>
+  );
+}
+
+function formatStat(key: StatKey, value: number | null): string {
+  if (value === null) return '—';
+  if (key === 'attendance') return `${value}%`;
+  if (key === 'form') return value.toFixed(1).replace('.', ',');
+  if (key === 'plusMinus') return value > 0 ? `+${value}` : String(value).replace('-', '−');
+  return String(value);
+}
+
+/** Présence et forme jugent, comme sur la webapp ; un compteur est juste plein ou effacé. */
+function statColor(key: StatKey, value: number | null, c: ThemeColors): string {
+  if (value === null) return c.text.tertiary;
+  const level = (good: number, fair: number) => (value >= good ? c.positive.default : value >= fair ? c.warning.default : c.negative.default);
+  if (key === 'attendance') return level(80, 60);
+  if (key === 'form') return level(7, 5);
+  if (key === 'plusMinus') return value > 0 ? c.positive.default : value < 0 ? c.negative.default : c.text.secondary;
+  return value > 0 ? c.text.primary : c.text.tertiary;
+}
+
+/** Texte blanc sur violet pour le choix actif, texte plein sur le fond de page pour l'autre. */
+function ColumnSwitch({ value, onChange }: { value: Columns; onChange: (next: Columns) => void }) {
+  const c = useTheme().theme.colors;
+  return (
+    <View accessibilityRole="tablist" accessibilityLabel="Colonnes affichées" style={[styles.switch, { backgroundColor: c.bg.canvas, borderColor: c.text.tertiary }]}>
+      {([['seances', 'Séances'], ['matchs', 'Matchs']] as const).map(([key, label]) => {
+        const active = key === value;
+        return (
+          <Pressable
+            key={key} onPress={() => onChange(key)} accessibilityRole="tab" accessibilityState={{ selected: active }} hitSlop={{ top: 6, bottom: 6 }}
+            style={[styles.switchItem, active && { backgroundColor: lightColors.accent.default }]}
+          >
+            <Text variant="callout" weight="700" tone={active ? 'onFill' : 'primary'}>{label}</Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
@@ -512,6 +608,12 @@ export default function SquadScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   flex: { flex: 1 },
+  shrink: { flexShrink: 1 },
+  body: { flex: 1 },
+  bodyWide: { flexDirection: 'row' },
+  aside: { flexGrow: 0, width: 300, borderLeftWidth: StyleSheet.hairlineWidth },
+  asideContent: { padding: 8 },
+  footer: { paddingHorizontal: 12, paddingTop: 12 },
   center: { alignItems: 'center', justifyContent: 'center' },
   listContent: { paddingBottom: 40, flexGrow: 1 },
 
@@ -526,9 +628,15 @@ const styles = StyleSheet.create({
   filterBar: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 12,
+    minHeight: 56,
+    paddingLeft: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   filterRow: { paddingHorizontal: 12, paddingVertical: 8 },
+  chips: { flexGrow: 0, flexShrink: 0, borderBottomWidth: StyleSheet.hairlineWidth },
+  switch: { flexDirection: 'row', gap: 2, borderRadius: 10, borderWidth: 1, padding: 2 },
+  switchItem: { minHeight: 34, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 7 },
   countCell: { paddingHorizontal: 14, minWidth: 44, alignItems: 'flex-end' },
 
   tableHead: {
@@ -539,6 +647,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   headCell: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  headStat: { gap: 1 },
 
   row: {
     flexDirection: 'row',

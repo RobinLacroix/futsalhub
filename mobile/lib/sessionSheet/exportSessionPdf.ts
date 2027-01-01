@@ -34,9 +34,20 @@ async function chargerImpression() {
   return import('expo-print');
 }
 
+/** Écrit la page dans un PDF A4 nommé `nom` et rend son adresse. */
+export async function creerPdf(html: string, format: keyof typeof A4, nom: string): Promise<string> {
+  const Print = await chargerImpression();
+  // textZoom : sans lui, Android applique la taille de texte du téléphone et la fiche déborde.
+  const { uri } = await Print.printToFileAsync({ html, ...A4[format], textZoom: 100 });
+  const fichier = `${FileSystem.cacheDirectory}${nom}`;
+  await FileSystem.deleteAsync(fichier, { idempotent: true });
+  await FileSystem.moveAsync({ from: uri, to: fichier });
+  return fichier;
+}
+
 /** Fiche PDF de la séance, proposée dans la feuille de partage (AirDrop, Fichiers, impression...). */
 export async function exportSessionPdf(input: ExportSessionInput, modele: ModeleFiche): Promise<void> {
-  const Print = await chargerImpression();
+  await chargerImpression();
 
   const procedureDe = (b: SessionBlock) => (b.procedureId ? input.procedureById.get(b.procedureId) ?? null : null);
   const ids = input.blocks.map((b) => procedureDe(b)?.schematic_id).filter((id): id is string => !!id);
@@ -59,10 +70,6 @@ export async function exportSessionPdf(input: ExportSessionInput, modele: Modele
     }),
   }, modele);
 
-  // textZoom : sans lui, Android applique la taille de texte du téléphone et la fiche déborde.
-  const { uri } = await Print.printToFileAsync({ html, ...A4[modele], textZoom: 100 });
-  const fichier = `${FileSystem.cacheDirectory}${nomDuFichier(nom, modele)}`;
-  await FileSystem.deleteAsync(fichier, { idempotent: true });
-  await FileSystem.moveAsync({ from: uri, to: fichier });
+  const fichier = await creerPdf(html, modele, nomDuFichier(nom, modele));
   await Sharing.shareAsync(fichier, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: nom });
 }
