@@ -24,7 +24,29 @@ export interface NotificationTeamPreference {
   enabled: boolean;
 }
 
+export interface NotificationItem {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  data: Record<string, string | number | null | undefined> | null;
+  read_at: string | null;
+  created_at: string;
+}
+
 export const notificationsService = {
+  /** Notifications du compte connecté, lues comprises, de la plus récente à la plus ancienne. */
+  async getMyNotifications(limit = 50): Promise<NotificationItem[]> {
+    const { data, error } = await supabase.rpc('get_my_notifications', { p_limit: limit, p_offset: 0 });
+    if (error) throw error;
+    return (data ?? []) as NotificationItem[];
+  },
+
+  async markRead(types: string[]): Promise<void> {
+    const { error } = await supabase.rpc('mark_notifications_read', { p_types: types });
+    if (error) throw error;
+  },
+
   async getPreferences(): Promise<NotificationPreferences> {
     const { data, error } = await supabase.rpc('get_my_notification_preferences');
     if (error) throw error;

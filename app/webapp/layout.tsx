@@ -404,7 +404,7 @@ function PageHeader({ sidebarWidth, fm }: { sidebarWidth: string; fm: FM }) {
   const pathname = usePathname();
   const { activeTeam } = useActiveTeam();
   const { section, page } = getPageMeta(pathname);
-  const showSeason = pathname.startsWith('/webapp/manager') || pathname.startsWith('/webapp/tracker');
+  const showSeason = pathname === '/webapp' || pathname.startsWith('/webapp/manager') || pathname.startsWith('/webapp/tracker');
 
   return (
     <div
@@ -449,6 +449,7 @@ function getPageMeta(pathname: string): { section: string; page: string } {
   const routes: Array<{ match: string; section: string; page: string }> = [
     { match: '/webapp/manager/calendar',       section: 'Manager',  page: 'Calendrier & Résultats' },
     { match: '/webapp/manager/squad',          section: 'Manager',  page: 'Effectif' },
+    { match: '/webapp/manager/performance',    section: 'Manager',  page: 'Performance' },
     { match: '/webapp/manager/analyse',        section: 'Manager',  page: 'Analyse' },
     { match: '/webapp/manager/dashboard',      section: 'Manager',  page: 'Dashboard' },
     { match: '/webapp/manager/analytics',      section: 'Manager',  page: 'Analytics' },

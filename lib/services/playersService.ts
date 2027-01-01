@@ -395,15 +395,19 @@ export const playersService = {
   async getSquadBasicStats(
     teamId: string,
     playerIds: string[],
-    season?: string
+    season?: string,
+    competition: 'all' | 'Championnat' | 'Coupe' | 'Amical' = 'all'
   ): Promise<Map<string, PlayerBasicStats>> {
     let matchesQuery = supabase
       .from('matches')
-      .select('players, mvp_player_ids')
+      .select('players, mvp_player_ids, competition')
       .eq('team_id', teamId);
     if (season) matchesQuery = matchesQuery.eq('season', season);
     const { data: matchesData, error: matchesError } = await matchesQuery;
     if (matchesError) throw matchesError;
+    const matches = (matchesData || []).filter(
+      (m) => competition === 'all' || (m.competition ?? '').trim().toLowerCase() === competition.toLowerCase()
+    );
 
     let trainingsQuery = supabase
       .from('trainings')
@@ -415,7 +419,7 @@ export const playersService = {
 
     const result = new Map<string, PlayerBasicStats>();
     for (const playerId of playerIds) {
-      result.set(playerId, computePlayerBasicStats(playerId, matchesData || [], trainingsData || []));
+      result.set(playerId, computePlayerBasicStats(playerId, matches, trainingsData || []));
     }
     return result;
   },

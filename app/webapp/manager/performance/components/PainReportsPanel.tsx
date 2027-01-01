@@ -62,7 +62,7 @@ export default function PainReportsPanel({ reports }: PainReportsPanelProps) {
           Aucune déclaration de douleur récente.
         </p>
       ) : (
-        <ul className="divide-y" style={{ borderColor: T.border }}>
+        <ul className="divide-y divide-[var(--fh-border-subtle)]" style={{ borderColor: T.border }}>
           {reports.map((report) => (
             <li key={report.report_group}>
               <PlayerLink

@@ -1,26 +1,21 @@
-/**
- * Palette locale de la page Performance.
- *
- * Le web n'a pas de fichier de tokens : `layout.tsx`, `manager/squad/page.tsx`
- * et les autres redéclarent chacun leur objet `T`. C'est de la dette connue, et
- * ce n'est pas ici qu'on la rembourse — introduire un module de tokens web
- * demande de reprendre les pages existantes, pas d'en ajouter une. Les valeurs
- * ci-dessous sont donc RECOPIÉES à l'identique de `layout.tsx`, pour que la page
- * ne détonne pas, et regroupées ici pour que cette feature n'en fasse qu'une
- * copie au lieu de quatre.
- */
+/** Couleurs de la page Performance, branchées sur le thème clair / sombre (`themeToCssVars`). */
 
 import type { AvailabilityTone } from '@/lib/availability';
 
 export const T = {
-  pageBg: '#EEF0F5',
-  cardBg: '#FFFFFF',
-  border: '#DDE1EA',
-  text: '#1A2332',
-  textMuted: '#697585',
-  accent: '#3B82F6',
-  rowOdd: '#F9FAFB',
+  cardBg: 'var(--fh-bg-surface)',
+  border: 'var(--fh-border-subtle)',
+  text: 'var(--fh-text-primary)',
+  textMuted: 'var(--fh-text-secondary)',
+  accent: 'var(--fh-accent-fill)',
+  rowOdd: 'var(--fh-bg-sunken)',
+  good: 'var(--fh-positive)',
+  fair: 'var(--fh-warning)',
+  bad: 'var(--fh-negative)',
 } as const;
+
+/** Teinte légère d'une couleur, variable CSS comprise. */
+export const tint = (color: string, percent = 10) => `color-mix(in srgb, ${color} ${percent}%, transparent)`;
 
 /**
  * Couleurs des statuts de disponibilité.
@@ -36,6 +31,15 @@ export const TONE_COLORS: Record<AvailabilityTone, { fg: string; bg: string; bor
   injury: { fg: '#7C3AED', bg: 'rgba(124,58,237,0.10)', border: 'rgba(124,58,237,0.28)' },
   neutral: { fg: '#5B6472', bg: 'rgba(107,114,128,0.10)', border: 'rgba(107,114,128,0.28)' },
   negative: { fg: '#B91C1C', bg: 'rgba(239,68,68,0.10)', border: 'rgba(239,68,68,0.30)' },
+};
+
+/** Texte des statuts sur cette page : suit le thème. `TONE_COLORS` reste figé pour le calendrier. */
+export const TONE_TEXT: Record<AvailabilityTone, string> = {
+  positive: T.good,
+  warning: T.fair,
+  injury: 'var(--fh-accent)',
+  neutral: T.textMuted,
+  negative: T.bad,
 };
 
 /**

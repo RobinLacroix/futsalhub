@@ -4,6 +4,7 @@
 import type { ReactNode } from 'react';
 import { strongFootLabel } from '@/lib/playerVocabulary';
 import type { Player } from '@/types';
+import { ClubTrainedMark } from '../ClubTrainedMark';
 import { PlayerSwitcher, type PlayerSwitch } from '../PlayerSwitcher';
 
 export type MatchTypeFilter = 'all' | 'Championnat' | 'Coupe' | 'Amical';
@@ -75,6 +76,11 @@ export function PlayerBandMeta({ player }: { player: Player }) {
       <span className="text-sm font-medium" style={{ color: 'rgba(255,255,255,0.7)' }}>
         {player.birth_date ? `${calcAge(player.birth_date)} ans · ` : ''}{strongFootLabel(player.strong_foot)}
       </span>
+      {player.club_trained && (
+        <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold" style={{ border: '1px solid #5EEAD4', color: '#5EEAD4' }}>
+          <ClubTrainedMark size={13} color="#5EEAD4" /> Formé au club
+        </span>
+      )}
       {player.status && player.status !== 'Actif' && player.status !== 'active' && (
         <span className="rounded-full px-2 py-0.5 text-xs font-bold" style={{ border: '1px solid #FBBF24', color: '#FBBF24' }}>
           {player.status}

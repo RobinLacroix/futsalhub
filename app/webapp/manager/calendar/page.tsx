@@ -57,6 +57,7 @@ import { TrainingFeedbackResponsesModal } from './TrainingFeedbackResponsesModal
 import { OtherTeamPlayersModal } from './OtherTeamPlayersModal';
 import { TONE_COLORS } from '../performance/theme';
 import { useAvailability } from '../../hooks/useAvailability';
+import { useCalendarLink } from '../../hooks/useCalendarLink';
 import { PlayerLink } from '../../components/PlayerLink';
 import { needsConvocationWarning } from '@/lib/availability';
 import { lateDelayLabel } from '@/types';
@@ -1361,6 +1362,12 @@ export default function CalendarPage() {
   const handleCalendarEventClick = (event: object) => {
     handleEventClick((event as RBCalendarEvent).raw as CalendarEvent);
   };
+  useCalendarLink({
+    ready: !loading && !!activeTeam,
+    events,
+    onOpen: handleCalendarEventClick,
+    onCreate: (kind) => (kind === 'match' ? handleOpenModal() : handleOpenTrainingModal()),
+  });
 
 
   // Modifier les fonctions de soumission des formulaires

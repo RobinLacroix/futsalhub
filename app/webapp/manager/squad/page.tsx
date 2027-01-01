@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { playersService, trainingsService } from '@/lib/services';
+import { playersService } from '@/lib/services';
 import { CLUB_TRAINED_HINT, isSeniorTeam } from '@/lib/clubTraining';
 import type { PlayerFormData } from '@/types';
 import {
@@ -15,7 +15,6 @@ import {
   Search,
   ChevronUp,
   ChevronDown,
-  ChevronsUpDown,
   LayoutGrid,
   List,
   Lock,
@@ -28,6 +27,11 @@ import { useUrlTab } from '../../hooks/useUrlTab';
 import { useActiveSeasonContext } from '../../contexts/ActiveSeasonContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import ImportPlayersModal from './ImportPlayersModal';
+import { ClubTrainedMark } from '../../components/ClubTrainedMark';
+import { buildSquadSessions } from './sessionStats';
+import { SquadSessionTiles } from './SquadSessionTiles';
+import { COLUMN_SETS, ColumnSwitch, SquadTable, type Columns, type SortDir, type SortKey, type SquadRow } from './SquadTable';
+import { usePlusMinus, useSquadSessionData } from './useSquadExtras';
 import { PlayerLink } from '../../components/PlayerLink';
 import { useSaveSquadOrder } from '../../components/PlayerSwitcher';
 
@@ -120,6 +124,7 @@ function PlayerCard({
         <div style={{ marginBottom: 12 }}>
           <div style={{ fontSize: 13, fontWeight: 800, color: t.text, letterSpacing: '0.3px', lineHeight: 1.2 }}>
             <PlayerLink playerId={player.id}>{player.last_name.toUpperCase()}</PlayerLink>
+            {player.club_trained && <ClubTrainedMark color={t.positive} className="ml-1.5" />}
           </div>
           <div style={{ fontSize: 11, color: t.textMuted, marginTop: 2 }}>
             {player.first_name}{player.birth_date ? ` · ${calcAge(player.birth_date)} ans` : ''}
@@ -267,8 +272,8 @@ const MATCH_FILTERS: { label: string; value: MatchTypeFilter }[] = [
 ];
 
 // ─── Sort ─────────────────────────────────────────────────────────────────────
-type SortKey = 'name' | 'position' | 'seances' | 'matches' | 'goals' | 'assists' | 'mvp_count';
-type SortDir = 'asc' | 'desc';
+/** Tri en cartes, qui n'affichent que ces chiffres. */
+const CARD_SORTS: [SortKey, string][] = [['name', 'Nom'], ['position', 'Poste'], ['goals', 'Buts'], ['assists', 'Passes déc.'], ['matches', 'Matchs'], ['mvp_count', 'MVP'], ['seances', 'Séances']];
 
 // ─── Interfaces ───────────────────────────────────────────────────────────────
 interface Player {
@@ -319,15 +324,6 @@ function calcAge(birthDate: string): number {
   return age;
 }
 
-// ─── Sort icon helper ─────────────────────────────────────────────────────────
-function SortIcon({ col, sortKey, sortDir }: { col: SortKey; sortKey: SortKey; sortDir: SortDir }) {
-  const t = useT();
-  if (sortKey !== col) return <ChevronsUpDown size={13} style={{ color: t.textMuted, marginLeft: 3 }} />;
-  return sortDir === 'asc'
-    ? <ChevronUp size={13} style={{ color: t.accent, marginLeft: 3 }} />
-    : <ChevronDown size={13} style={{ color: t.accent, marginLeft: 3 }} />;
-}
-
 // ─── Page component ───────────────────────────────────────────────────────────
 export default function SquadPage() {
   const t = useT();
@@ -337,7 +333,6 @@ export default function SquadPage() {
 
   // Data state
   const [players, setPlayers]           = useState<Player[]>([]);
-  const [totalTrainings, setTotalTrainings] = useState<number>(0);
   const [loading, setLoading]           = useState(true);
   const [error, setError]               = useState<string | null>(null);
   const [success, setSuccess]           = useState<string | null>(null);
@@ -351,67 +346,39 @@ export default function SquadPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // UI state
+  const latestFilter = useRef<MatchTypeFilter>('all');
   const [searchName, setSearchName]     = useState('');
   const [matchFilter, setMatchFilter]   = useState<MatchTypeFilter>('all');
   const [sortKey, setSortKey]           = useState<SortKey>('name');
   const [sortDir, setSortDir]           = useState<SortDir>('asc');
-  const [viewMode, setViewMode]         = useUrlTab('vue', ['cards', 'table'], 'cards');
+  const [viewMode, setViewMode]         = useUrlTab('vue', ['cards', 'table'], 'table');
+  const [columns, setColumns]           = useUrlTab<Columns>('colonnes', ['seances', 'matchs'], 'seances');
+
+  const sessionData = useSquadSessionData(activeTeam?.id, activeSeason);
+  const sessions = useMemo(
+    () => buildSquadSessions(players.map(p => p.id), sessionData.trainings, sessionData.feedback),
+    [players, sessionData.trainings, sessionData.feedback]
+  );
+  const plusMinus = usePlusMinus(activeTeam?.id, activeSeason, matchFilter, viewMode === 'table' && columns === 'matchs');
 
   // ── Data loading ────────────────────────────────────────────────────────────
 
   useEffect(() => {
-    if (activeTeam) {
-      setPlayers([]);
-      setTotalTrainings(0);
-      setLoading(true);
-      const loadData = async () => {
-        try {
-          await fetchTotalTrainings();
-          await fetchPlayers();
-        } catch (err) {
-          console.error('Erreur lors du chargement des données:', err);
-        } finally {
-          setLoading(false);
-        }
-      };
-      loadData();
-    } else {
-      setPlayers([]);
-      setTotalTrainings(0);
-      setLoading(false);
-    }
+    setPlayers([]);
+    if (activeTeam) void fetchPlayers();
+    else setLoading(false);
   }, [activeTeam, activeSeason]);
 
-  useEffect(() => {
-    if (totalTrainings > 0 && players.length > 0 && activeTeam) {
-      recalculatePlayerStats();
-    }
-  }, [totalTrainings, players.length, activeTeam, activeSeason]);
-
-  const fetchTotalTrainings = async () => {
+  const changeMatchFilter = async (next: MatchTypeFilter) => {
+    setMatchFilter(next);
+    latestFilter.current = next;
+    if (!activeTeam) return;
     try {
-      if (!activeTeam) { setTotalTrainings(0); return; }
-      setTotalTrainings(await trainingsService.getTotalTrainingsCount(activeTeam.id, activeSeason));
+      const statsById = await playersService.getSquadBasicStats(activeTeam.id, players.map(p => p.id), activeSeason, next);
+      if (latestFilter.current !== next) return;
+      setPlayers(prev => prev.map(player => ({ ...player, ...statsById.get(player.id) })));
     } catch (err) {
-      console.error('Erreur trainings:', err);
-      setTotalTrainings(0);
-    }
-  };
-
-  const recalculatePlayerStats = async () => {
-    try {
-      if (!activeTeam) return;
-      const statsById = await playersService.getSquadBasicStats(
-        activeTeam.id,
-        players.map(p => p.id),
-        activeSeason
-      );
-      setPlayers(prev => prev.map(player => {
-        const stats = statsById.get(player.id);
-        return stats ? { ...player, ...stats } : player;
-      }));
-    } catch (err) {
-      console.error('Erreur recalcul stats:', err);
+      setError(err instanceof Error ? err.message : 'Statistiques indisponibles');
     }
   };
 
@@ -428,7 +395,8 @@ export default function SquadPage() {
       const statsById = await playersService.getSquadBasicStats(
         activeTeam.id,
         playersData.map(p => p.id),
-        activeSeason
+        activeSeason,
+        latestFilter.current
       );
 
       const playersWithStats = playersData.map(player => {
@@ -465,10 +433,26 @@ export default function SquadPage() {
     else { setSortKey(key); setSortDir(key === 'name' || key === 'position' ? 'asc' : 'desc'); }
   };
 
+  const handleColumns = (next: Columns) => {
+    setColumns(next);
+    // Une colonne masquée ne peut pas rester le critère de tri.
+    if (sortKey !== 'name' && sortKey !== 'position' && !COLUMN_SETS[next].some(col => col.key === sortKey)) {
+      setSortKey('name');
+      setSortDir('asc');
+    }
+  };
+
+  const handleViewMode = (next: 'cards' | 'table') => {
+    setViewMode(next);
+    const visible = next === 'cards' ? CARD_SORTS.map(([key]) => key) : ['name', 'position', ...COLUMN_SETS[columns].map(col => col.key)];
+    if (!visible.includes(sortKey)) { setSortKey('name'); setSortDir('asc'); }
+  };
+
   // ── Filtering + sorting pipeline ────────────────────────────────────────────
 
   const displayedPlayers = useMemo(() => {
     let list = [...players];
+    const sessionsOf = (p: Player) => sessions.byPlayer.get(p.id);
 
     // Name search
     if (searchName.trim()) {
@@ -481,7 +465,12 @@ export default function SquadPage() {
       let va: number | string, vb: number | string;
       switch (sortKey) {
         case 'position': va = positionRank(a.position); vb = positionRank(b.position); break;
-        case 'seances': va = a.training_attendance ?? 0; vb = b.training_attendance ?? 0; break;
+        case 'seances': va = sessionsOf(a)?.sessions ?? 0;   vb = sessionsOf(b)?.sessions ?? 0;   break;
+        case 'attendance': va = sessionsOf(a)?.attendance ?? -1; vb = sessionsOf(b)?.attendance ?? -1; break;
+        case 'form':    va = sessionsOf(a)?.form ?? -1;      vb = sessionsOf(b)?.form ?? -1;      break;
+        case 'absent':  va = sessionsOf(a)?.absent ?? 0;     vb = sessionsOf(b)?.absent ?? 0;     break;
+        case 'late':    va = sessionsOf(a)?.late ?? 0;       vb = sessionsOf(b)?.late ?? 0;       break;
+        case 'plus_minus': va = plusMinus?.get(a.id) ?? 0;   vb = plusMinus?.get(b.id) ?? 0;      break;
         case 'matches': va = a.matches_played ?? 0;      vb = b.matches_played ?? 0;      break;
         case 'goals':   va = a.goals ?? 0;               vb = b.goals ?? 0;               break;
         case 'assists': va = a.assists ?? 0;             vb = b.assists ?? 0;             break;
@@ -496,7 +485,7 @@ export default function SquadPage() {
     });
 
     return list;
-  }, [players, searchName, sortKey, sortDir]);
+  }, [players, searchName, sortKey, sortDir, sessions, plusMinus]);
 
   // Ordre repris par les flèches précédent / suivant de la fiche joueur.
   useSaveSquadOrder(activeTeam?.id, displayedPlayers);
@@ -607,6 +596,23 @@ export default function SquadPage() {
     );
   }
 
+  const clubTrainedCount = players.filter(p => p.club_trained).length;
+  const rows: SquadRow[] = displayedPlayers.map(p => ({
+    id: p.id,
+    lastName: p.last_name,
+    firstName: p.first_name,
+    clubTrained: !!p.club_trained,
+    position: getPosition(p.position, t),
+    status: !p.status || ['Non-muté', 'Actif', 'active'].includes(p.status) ? null : getStatus(p.status, t),
+    session: sessionData.state === 'ready' ? sessions.byPlayer.get(p.id) : undefined,
+    matches: p.matches_played ?? 0,
+    goals: p.goals ?? 0,
+    assists: p.assists ?? 0,
+    mvp: p.mvp_count ?? 0,
+    // Joueur sans événement : 0, une fois les événements chargés.
+    plusMinus: plusMinus ? plusMinus.get(p.id) ?? 0 : undefined,
+  }));
+
   // ── Render ──────────────────────────────────────────────────────────────────
 
   return (
@@ -626,140 +632,14 @@ export default function SquadPage() {
         </div>
       )}
 
-      {/* ── Header banner ──────────────────────────────────────────────────── */}
-      <div className="rounded-xl p-5 flex items-center gap-4"
-        style={{ background: `linear-gradient(135deg, ${t.accentFill} 0%, ${t.accent} 100%)`, boxShadow: '0 4px 20px rgba(0,0,0,0.15)' }}>
-        <div className="w-12 h-12 rounded-xl flex items-center justify-center"
-          style={{ backgroundColor: activeTeam?.color || t.accent, flexShrink: 0 }}>
-          <span style={{ fontSize: 20, fontWeight: 900, color: '#fff' }}>
-            {activeTeam?.name?.[0]?.toUpperCase() ?? '?'}
+      {/* ── En-tête ────────────────────────────────────────────────────────── */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="mr-auto flex items-baseline gap-2">
+          <h1 className="text-xl font-bold" style={{ color: t.text }}>Effectif</h1>
+          <span className="text-sm" style={{ color: t.textMuted }}>
+            {activeTeam ? `${activeTeam.name}, ` : ''}{players.length} joueur{players.length !== 1 ? 's' : ''}
           </span>
         </div>
-        <div className="flex-1 min-w-0">
-          <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#fff' }}>
-            Effectif {activeTeam ? `— ${activeTeam.name}` : ''}
-          </div>
-          <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.6)', marginTop: 3 }}>
-            {displayedPlayers.length} joueur{displayedPlayers.length !== 1 ? 's' : ''}
-            {players.length !== displayedPlayers.length && ` (${players.length} au total)`}
-          </div>
-        </div>
-        {/* Position legend — ordre tactique, même palette catégorielle que le tableau */}
-        <div className="hidden md:flex gap-3">
-          {Object.keys(POSITION_ORDER).map((key) => (
-            <div key={key} className="flex items-center gap-1.5">
-              <div className="w-2 h-2 rounded-full" style={{ backgroundColor: positionColor(key, t) }} />
-              <span style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.65)', fontWeight: 600 }}>{key}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* ── Toolbar ────────────────────────────────────────────────────────── */}
-      <div className="rounded-xl flex items-center gap-3 p-3 flex-wrap"
-        style={{ backgroundColor: t.cardBg, border: `1px solid ${t.border}`, boxShadow: '0 1px 4px rgba(30,58,95,0.05)' }}>
-
-        {/* Search */}
-        <div style={{ position: 'relative', flex: 1, minWidth: 160 }}>
-          <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: t.textMuted, pointerEvents: 'none' }} />
-          <input
-            type="text"
-            placeholder="Rechercher un joueur..."
-            value={searchName}
-            onChange={e => setSearchName(e.target.value)}
-            style={{
-              paddingLeft: 32, paddingRight: 12, paddingTop: 8, paddingBottom: 8,
-              border: `1px solid ${t.border}`,
-              borderRadius: 8,
-              fontSize: 13,
-              color: t.text,
-              backgroundColor: t.rowOdd,
-              outline: 'none',
-              width: '100%',
-            }}
-          />
-        </div>
-
-        {/* Match type filter pills */}
-        <div style={{ display: 'flex', gap: 4 }}>
-          {MATCH_FILTERS.map(f => (
-            <button
-              key={f.value}
-              onClick={() => setMatchFilter(f.value)}
-              style={{
-                padding: '6px 12px',
-                borderRadius: 6,
-                fontSize: 12,
-                fontWeight: 600,
-                border: `1px solid ${matchFilter === f.value ? t.accent : t.border}`,
-                backgroundColor: matchFilter === f.value ? t.accent : 'transparent',
-                color: matchFilter === f.value ? '#fff' : t.textMuted,
-                cursor: 'pointer',
-                transition: 'all .15s',
-              }}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Sort by (for card view) */}
-        {viewMode === 'cards' && (
-          <div style={{ display: 'flex', gap: 4 }}>
-            {([['name', 'Nom'], ['position', 'Poste'], ['goals', 'Buts'], ['assists', 'Passes déc.'], ['matches', 'Matchs'], ['mvp_count', 'MVP'], ['seances', 'Séances']] as [SortKey, string][]).map(([key, label]) => (
-              <button
-                key={key}
-                onClick={() => handleSort(key)}
-                style={{
-                  padding: '6px 10px',
-                  borderRadius: 6,
-                  fontSize: 12,
-                  fontWeight: 600,
-                  border: `1px solid ${sortKey === key ? t.accent : t.border}`,
-                  backgroundColor: sortKey === key ? t.accentSubtle : 'transparent',
-                  color: sortKey === key ? t.accent : t.textMuted,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 4,
-                }}
-              >
-                {label}
-                {sortKey === key && (sortDir === 'asc' ? <ChevronUp size={11} /> : <ChevronDown size={11} />)}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* View toggle */}
-        <div className="flex rounded-lg overflow-hidden" style={{ border: `1px solid ${t.border}` }}>
-          <button
-            onClick={() => setViewMode('cards')}
-            title="Vue cartes"
-            style={{
-              padding: '7px 10px', border: 'none',
-              backgroundColor: viewMode === 'cards' ? t.accentFill : t.cardBg,
-              color: viewMode === 'cards' ? '#fff' : t.textMuted,
-              cursor: 'pointer',
-            }}
-          >
-            <LayoutGrid size={15} />
-          </button>
-          <button
-            onClick={() => setViewMode('table')}
-            title="Vue tableau"
-            style={{
-              padding: '7px 10px', border: 'none',
-              borderLeft: `1px solid ${t.border}`,
-              backgroundColor: viewMode === 'table' ? t.accentFill : t.cardBg,
-              color: viewMode === 'table' ? '#fff' : t.textMuted,
-              cursor: 'pointer',
-            }}
-          >
-            <List size={15} />
-          </button>
-        </div>
-
         {/* New player + import Excel — masqués en lecture seule (équipe non rattachée) */}
         {canEditActiveTeam ? (
           <>
@@ -782,14 +662,15 @@ export default function SquadPage() {
                 cursor: activeTeam ? 'pointer' : 'not-allowed',
               }}
             >
-              <Upload size={15} /> Importer un effectif
+              <Upload size={15} /> Importer
             </button>
             <button
               onClick={() => handleOpenModal()}
               disabled={!activeTeam}
-              className="fm-btn fm-btn-primary"
+              className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold disabled:opacity-50"
+              style={{ backgroundColor: 'transparent', color: t.accent, border: `1px solid ${t.accent}` }}
             >
-              <Plus size={15} /> Nouveau joueur
+              <Plus size={15} /> Joueur
             </button>
           </>
         ) : (
@@ -803,9 +684,64 @@ export default function SquadPage() {
         )}
       </div>
 
+      <div className="grid items-start gap-2 lg:grid-cols-[minmax(0,1.9fr)_minmax(280px,1fr)]">
+        <section className="min-w-0 rounded-xl" style={{ backgroundColor: t.cardBg, border: `1px solid ${t.border}` }}>
+          <div className="flex flex-wrap items-center gap-2 px-3 py-2.5">
+            <div className="relative min-w-[150px] flex-1">
+              <Search size={14} aria-hidden style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: t.textMuted, pointerEvents: 'none' }} />
+              <input
+                type="text" aria-label="Rechercher un joueur" placeholder="Rechercher un joueur" value={searchName}
+                onChange={e => setSearchName(e.target.value)}
+                className="h-9 w-full rounded-lg pl-8 pr-3 text-sm"
+                style={{ border: `1px solid ${t.border}`, color: t.text, backgroundColor: t.rowOdd }}
+              />
+            </div>
+            {viewMode === 'table' && <ColumnSwitch value={columns} onChange={handleColumns} />}
+            <div role="group" aria-label="Affichage" className="flex overflow-hidden rounded-lg" style={{ border: `1px solid ${t.border}` }}>
+              {([['table', 'Liste', List], ['cards', 'Cartes', LayoutGrid]] as const).map(([key, label, Icon]) => (
+                <button
+                  key={key} type="button" aria-pressed={viewMode === key} aria-label={label} title={label} onClick={() => handleViewMode(key)}
+                  className="flex h-9 w-9 cursor-pointer items-center justify-center"
+                  style={{ backgroundColor: viewMode === key ? t.accentSubtle : 'transparent', color: viewMode === key ? t.accent : t.textMuted }}
+                >
+                  <Icon size={15} />
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {(viewMode === 'cards' || columns === 'matchs') && (
+            <div className="flex flex-wrap gap-1 px-3 pb-2" role="group" aria-label="Compétition">
+              {MATCH_FILTERS.map(f => (
+                <button
+                  key={f.value} type="button" aria-pressed={matchFilter === f.value} onClick={() => void changeMatchFilter(f.value)}
+                  className="h-7 cursor-pointer rounded-full px-3 text-xs font-semibold"
+                  style={{ border: `1px solid ${matchFilter === f.value ? t.accent : t.border}`, backgroundColor: matchFilter === f.value ? t.accentSubtle : 'transparent', color: matchFilter === f.value ? t.accent : t.textMuted }}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {viewMode === 'cards' && (
+            <div className="flex flex-wrap items-center gap-1 px-3 pb-3">
+              <span className="mr-1 text-xs" style={{ color: t.textMuted }}>Trier par</span>
+              {CARD_SORTS.map(([key, label]) => (
+                <button
+                  key={key} type="button" aria-pressed={sortKey === key} onClick={() => handleSort(key)}
+                  className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-semibold"
+                  style={{ backgroundColor: sortKey === key ? t.accentSubtle : 'transparent', color: sortKey === key ? t.accent : t.textMuted }}
+                >
+                  {label}{sortKey === key && (sortDir === 'asc' ? <ChevronUp size={11} /> : <ChevronDown size={11} />)}
+                </button>
+              ))}
+            </div>
+          )}
+
       {/* ── Card grid view ──────────────────────────────────────────────────── */}
       {viewMode === 'cards' && (
-        <div>
+        <div className="px-3 pb-3">
           {displayedPlayers.length === 0 ? (
             <div className="rounded-xl p-12 text-center" style={{ backgroundColor: t.cardBg, border: `1px solid ${t.border}` }}>
               <p style={{ color: t.textMuted, fontSize: 14 }}>
@@ -837,122 +773,25 @@ export default function SquadPage() {
         </div>
       )}
 
-      {/* ── Table view ─────────────────────────────────────────────────────── */}
-      {viewMode === 'table' && (
-        <div className="rounded-xl overflow-hidden" style={{ backgroundColor: t.cardBg, border: `1px solid ${t.border}`, boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-              <thead>
-                <tr style={{ backgroundColor: t.rowOdd, borderBottom: `1px solid ${t.border}` }}>
-                  <th style={{ padding: 0, width: 3 }} />
-                  <th style={{ padding: '10px 8px', width: 64, cursor: 'pointer', userSelect: 'none' }} onClick={() => handleSort('position')}>
-                    <div style={{ display: 'flex', alignItems: 'center', fontSize: 11, fontWeight: 700, color: sortKey === 'position' ? t.accent : t.textMuted, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
-                      POS <SortIcon col="position" sortKey={sortKey} sortDir={sortDir} />
-                    </div>
-                  </th>
-                  <th style={{ padding: '10px 8px', textAlign: 'left', cursor: 'pointer', userSelect: 'none' }} onClick={() => handleSort('name')}>
-                    <div style={{ display: 'flex', alignItems: 'center', fontSize: 11, fontWeight: 700, color: sortKey === 'name' ? t.accent : t.textMuted, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
-                      NOM <SortIcon col="name" sortKey={sortKey} sortDir={sortDir} />
-                    </div>
-                  </th>
-                  <th style={{ padding: '10px 8px', width: 100, fontSize: 11, fontWeight: 700, color: t.textMuted, letterSpacing: '0.05em', textTransform: 'uppercase' }}>STATUT</th>
-                  <th style={{ padding: '10px 8px', width: 70, cursor: 'pointer', userSelect: 'none', textAlign: 'center' }} onClick={() => handleSort('seances')}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, color: sortKey === 'seances' ? t.accent : t.textMuted, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
-                      SÉA <SortIcon col="seances" sortKey={sortKey} sortDir={sortDir} />
-                    </div>
-                  </th>
-                  <th style={{ padding: '10px 8px', width: 70, cursor: 'pointer', userSelect: 'none', textAlign: 'center' }} onClick={() => handleSort('matches')}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, color: sortKey === 'matches' ? t.accent : t.textMuted, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
-                      MAT <SortIcon col="matches" sortKey={sortKey} sortDir={sortDir} />
-                    </div>
-                  </th>
-                  <th style={{ padding: '10px 8px', width: 70, cursor: 'pointer', userSelect: 'none', textAlign: 'center' }} onClick={() => handleSort('goals')}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, color: sortKey === 'goals' ? t.accent : t.textMuted, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
-                      BUT <SortIcon col="goals" sortKey={sortKey} sortDir={sortDir} />
-                    </div>
-                  </th>
-                  <th style={{ padding: '10px 8px', width: 70, cursor: 'pointer', userSelect: 'none', textAlign: 'center' }} onClick={() => handleSort('assists')}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, color: sortKey === 'assists' ? t.accent : t.textMuted, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
-                      PD <SortIcon col="assists" sortKey={sortKey} sortDir={sortDir} />
-                    </div>
-                  </th>
-                  <th style={{ padding: '10px 8px', width: 70, cursor: 'pointer', userSelect: 'none', textAlign: 'center' }} onClick={() => handleSort('mvp_count')}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, color: sortKey === 'mvp_count' ? t.accent : t.textMuted, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
-                      MVP <SortIcon col="mvp_count" sortKey={sortKey} sortDir={sortDir} />
-                    </div>
-                  </th>
-                  <th style={{ padding: '10px 20px 10px 8px', width: 72, fontSize: 11, fontWeight: 700, color: t.textMuted, letterSpacing: '0.05em', textTransform: 'uppercase', textAlign: 'right' }}>ACTIONS</th>
-                </tr>
-              </thead>
-              <tbody>
-                {displayedPlayers.length === 0 ? (
-                  <tr>
-                    <td colSpan={10} style={{ padding: '48px 20px', textAlign: 'center', color: t.textMuted, fontSize: 14 }}>
-                      {players.length === 0 ? 'Aucun joueur dans cette équipe' : 'Aucun joueur ne correspond à la recherche'}
-                    </td>
-                  </tr>
-                ) : displayedPlayers.map((player, index) => {
-                  const pos = getPosition(player.position, t);
-                  const st  = getStatus(player.status, t);
-                  const isEven = index % 2 === 0;
-                  return (
-                    <tr key={player.id} onClick={() => router.push(`/webapp/manager/squad/${player.id}`)}
-                      style={{ backgroundColor: isEven ? t.cardBg : t.rowOdd, borderBottom: `1px solid ${t.border}`, cursor: 'pointer', transition: 'background-color .1s' }}
-                      onMouseEnter={e => (e.currentTarget.style.backgroundColor = t.accentSubtle)}
-                      onMouseLeave={e => (e.currentTarget.style.backgroundColor = isEven ? t.cardBg : t.rowOdd)}
-                    >
-                      <td style={{ padding: 0, width: 0, position: 'relative' }}>
-                        <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3, backgroundColor: pos.color }} />
-                      </td>
-                      <td style={{ padding: '10px 8px', textAlign: 'center' }}>
-                        <span style={{ display: 'inline-block', padding: '2px 7px', borderRadius: 3, fontSize: 10, fontWeight: 800, letterSpacing: '0.3px', backgroundColor: pos.bg, color: pos.color }}>
-                          {pos.abbr}
-                        </span>
-                      </td>
-                      <td style={{ padding: '10px 8px' }}>
-                        <div style={{ fontSize: 13, fontWeight: 700, color: t.text }}><PlayerLink playerId={player.id}>{player.last_name.toUpperCase()}</PlayerLink></div>
-                        <div style={{ fontSize: 11, color: t.textMuted, marginTop: 1 }}>{player.first_name}</div>
-                      </td>
-                      <td style={{ padding: '10px 8px' }}>
-                        <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 600, backgroundColor: st.bg, color: st.color }}>
-                          {st.label}
-                        </span>
-                      </td>
-                      <td style={{ padding: '10px 8px', textAlign: 'center', fontSize: 14, fontWeight: 700, color: sortKey === 'seances' ? t.accent : t.textMuted }}>
-                        {player.training_attendance ?? 0}
-                      </td>
-                      <td style={{ padding: '10px 8px', textAlign: 'center', fontSize: 14, fontWeight: 700, color: sortKey === 'matches' ? t.accent : t.textMuted }}>
-                        {player.matches_played ?? 0}
-                      </td>
-                      <td style={{ padding: '10px 8px', textAlign: 'center', fontSize: 14, fontWeight: 700, color: sortKey === 'goals' ? t.accent : (player.goals ?? 0) > 0 ? t.positive : t.textMuted }}>
-                        {player.goals ?? 0}
-                      </td>
-                      <td style={{ padding: '10px 8px', textAlign: 'center', fontSize: 14, fontWeight: 700, color: sortKey === 'assists' ? t.accent : (player.assists ?? 0) > 0 ? t.positive : t.textMuted }}>
-                        {player.assists ?? 0}
-                      </td>
-                      <td style={{ padding: '10px 8px', textAlign: 'center', fontSize: 14, fontWeight: 700, color: sortKey === 'mvp_count' ? t.accent : (player.mvp_count ?? 0) > 0 ? '#f59e0b' : t.textMuted }}>
-                        {player.mvp_count ?? 0}
-                      </td>
-                      <td style={{ padding: '10px 20px 10px 8px', textAlign: 'right' }}>
-                        {canEditActiveTeam && (
-                          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }} onClick={e => e.stopPropagation()}>
-                            <button onClick={() => handleOpenModal(player)} style={{ padding: 4, border: 'none', background: 'none', cursor: 'pointer', color: t.accent, borderRadius: 4 }} title="Modifier">
-                              <Pencil size={15} />
-                            </button>
-                            <button onClick={() => handleDelete(player.id)} style={{ padding: 4, border: 'none', background: 'none', cursor: 'pointer', color: t.negative, borderRadius: 4 }} title="Supprimer">
-                              <Trash2 size={15} />
-                            </button>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+          {viewMode === 'table' && (
+            <SquadTable
+              rows={rows} columns={columns} sortKey={sortKey} sortDir={sortDir} onSort={handleSort}
+              canEdit={canEditActiveTeam}
+              onEdit={id => void handleOpenModal(players.find(p => p.id === id))}
+              onDelete={id => void handleDelete(id)}
+              emptyLabel={players.length === 0 ? 'Aucun joueur dans cette équipe' : 'Aucun joueur ne correspond à la recherche'}
+            />
+          )}
+
+          {clubTrainedCount > 0 && (
+            <p className="flex items-center gap-1.5 px-3 py-2 text-xs" style={{ color: t.textMuted }}>
+              <ClubTrainedMark color={t.positive} /> Formé au club : {clubTrainedCount} joueur{clubTrainedCount > 1 ? 's' : ''}
+            </p>
+          )}
+        </section>
+
+        <SquadSessionTiles sessions={sessions} players={players} state={sessionData.state} />
+      </div>
 
       {/* ── Modal ────────────────────────────────────────────────────────────── */}
       {isModalOpen && (
@@ -1153,18 +992,3 @@ export default function SquadPage() {
     </div>
   );
 }
-
-// ─── Shared input style ───────────────────────────────────────────────────────
-const inputStyle: React.CSSProperties = {
-  display: 'block',
-  width: '100%',
-  marginTop: 5,
-  padding: '8px 11px',
-  border: '1px solid #DDE1EA',
-  borderRadius: 6,
-  fontSize: 13,
-  color: '#1A2332',
-  backgroundColor: '#F9FAFB',
-  outline: 'none',
-  boxSizing: 'border-box',
-};

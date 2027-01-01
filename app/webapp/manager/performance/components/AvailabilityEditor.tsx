@@ -30,7 +30,7 @@ import {
 } from '@/lib/availability';
 import { zoneById } from '@/lib/painMap';
 import BodyMap, { type PainSelection } from '@/components/BodyMap';
-import { T, TONE_COLORS } from '../theme';
+import { T, TONE_COLORS, TONE_TEXT } from '../theme';
 import { PlayerLink } from '../../../components/PlayerLink';
 
 interface AvailabilityEditorProps {
@@ -148,7 +148,7 @@ export default function AvailabilityEditor({
                 >
                   <span
                     className="block text-sm font-medium"
-                    style={{ color: active ? tone.fg : T.text }}
+                    style={{ color: active ? TONE_TEXT[m.tone] : T.text }}
                   >
                     {m.label}
                   </span>

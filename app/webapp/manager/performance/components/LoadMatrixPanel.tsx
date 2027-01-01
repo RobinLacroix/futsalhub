@@ -43,7 +43,7 @@ import {
   type MatrixMetric,
   type MatrixRow,
 } from '@/lib/trainingLoad';
-import { T } from '../theme';
+import { T, tint } from '../theme';
 
 interface LoadMatrixPanelProps {
   rows: MatrixRow[];
@@ -55,9 +55,9 @@ const METRIC_ORDER: MatrixMetric[] = ['rpe', 'physical_form', 'pleasure', 'auto_
 
 /** Verte/ambre/rouge : même palette que `wellnessBand` dans `LoadPanel`, métriques de jugement uniquement. */
 function judgementColor(value: number): string {
-  if (value >= 7) return '#15803D';
-  if (value >= 5) return '#B45309';
-  return '#B91C1C';
+  if (value >= 7) return T.good;
+  if (value >= 5) return T.fair;
+  return T.bad;
 }
 
 function shortDate(iso: string): string {
@@ -298,7 +298,7 @@ function MatrixCellView({
   return (
     <div
       className="mx-auto flex h-9 w-12 items-center justify-center rounded text-sm font-semibold"
-      style={{ backgroundColor: `${color}1a`, color }}
+      style={{ backgroundColor: tint(color), color }}
       title={`${MATRIX_METRIC_LABELS[metric]} : ${digits === 1 ? cell.value.toFixed(1) : cell.value}/10`}
     >
       {digits === 1 ? cell.value.toFixed(1) : cell.value}

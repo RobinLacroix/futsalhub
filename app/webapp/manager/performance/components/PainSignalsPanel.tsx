@@ -108,7 +108,7 @@ export default function PainSignalsPanel({
           répétitions plus faibles.
         </p>
       ) : (
-        <ul className="divide-y" style={{ borderColor: T.border }}>
+        <ul className="divide-y divide-[var(--fh-border-subtle)]" style={{ borderColor: T.border }}>
           {signals.map((signal) => {
             const span = daysBetween(signal.first_reported, signal.last_reported);
             return (

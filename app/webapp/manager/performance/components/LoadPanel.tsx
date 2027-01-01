@@ -46,7 +46,7 @@ import {
   type WeeklyLoad,
   type WellnessKey,
 } from '@/lib/trainingLoad';
-import { T, INTENSITY_RAMP } from '../theme';
+import { T, INTENSITY_RAMP, tint } from '../theme';
 
 interface LoadPanelProps {
   weeks: WeeklyLoad[];
@@ -69,7 +69,7 @@ function wellnessBand(key: WellnessKey, value: number): { label: string; color: 
     return { label: RPE_BAND_LABELS[band], color: RPE_BAND_RAMP[band] };
   }
   const band = judgementBand(value);
-  const color = band === 'bon' ? '#15803D' : band === 'moyen' ? '#B45309' : '#B91C1C';
+  const color = band === 'bon' ? T.good : band === 'moyen' ? T.fair : T.bad;
   return { label: JUDGEMENT_BAND_LABELS[band], color };
 }
 
@@ -244,7 +244,7 @@ export default function LoadPanel({ weeks }: LoadPanelProps) {
 
       {recent.some((w) => w.isPeak) && (
         <div className="mb-4 flex items-center gap-2 rounded-md border px-3 py-2 text-sm"
-             style={{ borderColor: 'rgba(255,176,32,0.35)', backgroundColor: 'rgba(255,176,32,0.10)', color: '#B45309' }}>
+             style={{ borderColor: 'rgba(255,176,32,0.35)', backgroundColor: 'rgba(255,176,32,0.10)', color: T.fair }}>
           <AlertTriangle className="h-4 w-4 shrink-0" />
           <span>
             Pic de charge : plus de 1,5 fois la moyenne des 4 semaines précédentes. À rapprocher
@@ -310,7 +310,7 @@ export default function LoadPanel({ weeks }: LoadPanelProps) {
                       <span
                         className="mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold"
                         style={{
-                          backgroundColor: `${band.color}1a`,
+                          backgroundColor: tint(band.color),
                           color: band.color,
                           opacity: reliable ? 1 : 0.45,
                         }}
@@ -367,7 +367,7 @@ function Metric({
       </p>
       <p
         className="text-2xl font-bold tabular-nums"
-        style={{ color: alert ? '#B45309' : T.text, opacity: reliable ? 1 : 0.45 }}
+        style={{ color: alert ? T.fair : T.text, opacity: reliable ? 1 : 0.45 }}
       >
         {value}
       </p>

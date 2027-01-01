@@ -53,7 +53,7 @@ import {
   type RetainedMeasure,
   type SquadTestCell,
 } from '@/lib/physicalTests';
-import { T } from '../theme';
+import { T, tint } from '../theme';
 import TestHistoryModal from './TestHistoryModal';
 import { PlayerLink } from '../../../components/PlayerLink';
 
@@ -84,8 +84,8 @@ const fmtDate = (iso: string) =>
   new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
 
 function comparisonColor(cmp: Comparison): string {
-  if (cmp === 'better') return '#15803D';
-  if (cmp === 'worse') return '#B91C1C';
+  if (cmp === 'better') return T.good;
+  if (cmp === 'worse') return T.bad;
   return T.textMuted;
 }
 
@@ -660,7 +660,7 @@ function TestCellView({ cell, type }: { cell: SquadTestCell | null | undefined; 
   }
 
   const color = comparisonColor(cell.vsSquad);
-  const bg = cell.vsSquad === 'neutral' ? T.rowOdd : `${color}1a`;
+  const bg = cell.vsSquad === 'neutral' ? T.rowOdd : tint(color);
   const secondary = testSecondaryReading(type, cell.latest.value);
   return (
     <div
