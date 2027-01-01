@@ -18,7 +18,7 @@ import { useMatchAnalytics } from './useMatchAnalytics';
 import { buildPlayerStats, parseMatchPlayers } from './aggregate';
 import { computeAllComboStats } from './combos';
 import { generateComboInsightCards, generateInsights, mergeInsights } from './coachInsights';
-import { buildSignals, buildTeamDashboard } from './teamDashboard';
+import { buildSignals, buildTeamDashboard, countGoalsByType } from './teamDashboard';
 import { AnalyticsDashboard, DETAIL_KEYS, type DetailKey } from './AnalyticsDashboard';
 import { CombosDetail, EfficiencyDetail, InsightsDetail, PeriodsDetail, ScenariosDetail, SeasonDetail, TypesDetail } from './AnalyticsDetails';
 import { DetailShell } from './DetailShell';
@@ -136,21 +136,7 @@ export function AnalyticsView() {
     return playerStatsList.filter(p => !goalkeepers.has(p.playerId));
   }, [allPlayers, playerStatsList]);
 
-  const goalsByType = useMemo(() => {
-    const types = ['offensive', 'transition', 'cpa', 'superiority'] as const;
-    const labels: Record<string, string> = { offensive: 'Phase offensive', transition: 'Transition', cpa: 'CPA', superiority: 'Supériorité' };
-    const scored: Record<string, number> = Object.fromEntries(types.map(t => [t, 0]));
-    const conceded: Record<string, number> = Object.fromEntries(types.map(t => [t, 0]));
-    Object.entries(eventsByMatch).forEach(([matchId, events]) => {
-      if (!filteredMatchIds.has(matchId)) return;
-      events.forEach(ev => {
-        const gt = (ev as unknown as { goal_type?: string | null }).goal_type;
-        if (ev.event_type === 'goal' && gt && scored[gt] !== undefined) scored[gt]++;
-        if (ev.event_type === 'opponent_goal' && gt && conceded[gt] !== undefined) conceded[gt]++;
-      });
-    });
-    return types.map(t => ({ key: t, label: labels[t], scored: scored[t], conceded: conceded[t] }));
-  }, [eventsByMatch, filteredMatchIds]);
+  const goalsByType = useMemo(() => countGoalsByType(eventsByMatch, filteredMatchIds), [eventsByMatch, filteredMatchIds]);
 
   const insights = useMemo(() => generateInsights(playerStatsList, teamStats, goalsByType), [playerStatsList, teamStats, goalsByType]);
 

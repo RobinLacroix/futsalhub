@@ -301,17 +301,66 @@ export const trainingsService = {
     return data || [];
   },
 
-  /** Rattache (ou détache, sessionId = null) un entraînement à une séance de la bibliothèque. */
-  async setTrainingSession(trainingId: string, sessionId: string | null): Promise<void> {
-    const { error } = await supabase
+  /**
+   * Rattache (ou détache, sessionId = null) un entraînement à une séance de la bibliothèque.
+   * `duration` : durée de la séance, sans laquelle la charge ne se calcule pas.
+   */
+  async setTrainingSession(trainingId: string, sessionId: string | null, duration?: number | null): Promise<void> {
+    const { data, error } = await supabase
       .from('trainings')
-      .update({ session_id: sessionId })
-      .eq('id', trainingId);
+      .update({ session_id: sessionId, ...(duration ? { session_duration: duration } : {}) })
+      .eq('id', trainingId)
+      .select('id');
 
     if (error) throw error;
+    // Sans droit d'écriture sur l'équipe, la base ne modifie rien et ne signale aucune erreur.
+    if (!data?.length) throw new Error("Cet entraînement n'a pas pu être modifié : vérifie tes droits sur cette équipe.");
+  },
+
+  /** Reporte sur l'entraînement la séance préparée : contenu, thème, intensité visée, durée. */
+  async updateTrainingPlan(trainingId: string, plan: {
+    sessionId: string; theme: string | null; rpeMin: number | null; rpeMax: number | null; duration: number | null;
+  }): Promise<void> {
+    const { data, error } = await supabase
+      .from('trainings')
+      .update({
+        session_id: plan.sessionId,
+        target_rpe_min: plan.rpeMin,
+        target_rpe_max: plan.rpeMax,
+        ...(plan.theme ? { theme: plan.theme } : {}),
+        ...(plan.duration ? { session_duration: plan.duration } : {}),
+      })
+      .eq('id', trainingId)
+      .select('id');
+
+    if (error) throw error;
+    if (!data?.length) throw new Error("L'entraînement n'a pas pu être modifié : vérifie tes droits sur cette équipe.");
+  },
+
+  /** Crée un entraînement avec sa séance. Les joueurs de `convokedIds` sont convoqués, donc notifiés. */
+  async createPlannedTraining(input: {
+    teamId: string; date: Date; location: string; convokedIds: string[]; sessionId: string; keyPrinciple: string;
+    theme: string | null; rpeMin: number | null; rpeMax: number | null; duration: number | null;
+  }): Promise<Training> {
+    const { data, error } = await supabase
+      .from('trainings')
+      .insert({
+        team_id: input.teamId,
+        date: input.date.toISOString(),
+        location: input.location,
+        theme: input.theme ?? 'Offensif',
+        key_principle: input.keyPrinciple,
+        attendance: Object.fromEntries(input.convokedIds.map((id) => [id, 'present'])),
+        convoked_players: input.convokedIds.map((id) => ({ id })),
+        session_id: input.sessionId,
+        session_duration: input.duration,
+        target_rpe_min: input.rpeMin,
+        target_rpe_max: input.rpeMax,
+      })
+      .select()
+      .single();
+
+    if (error) throw error;
+    return data;
   },
 };
-
-
-
-

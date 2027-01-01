@@ -160,7 +160,7 @@ function NextEventPanel({ events, players, availability }: { events: HomeEvent[]
           {last ? `Dernier rendez-vous : ${last.title}, ${relativeDay(last.date)}.` : 'Aucun match ni séance sur cette saison.'}
         </p>
         <div className="mt-4 flex flex-wrap gap-2">
-          {canEditActiveTeam && <Action href={`${CALENDAR}?nouveau=seance`} primary>Nouvelle séance</Action>}
+          {canEditActiveTeam && <Action href="/webapp/library/sessions/new" primary>Nouvelle séance</Action>}
           {canEditActiveTeam && <Action href={`${CALENDAR}?nouveau=match`}>Nouveau match</Action>}
           {!canEditActiveTeam && <Action href={CALENDAR}>Ouvrir le calendrier</Action>}
         </div>
@@ -182,7 +182,10 @@ function NextEventPanel({ events, players, availability }: { events: HomeEvent[]
       <Convoked event={next} players={players} availability={availability} />
       <div className="mt-4 flex flex-wrap gap-2">
         {isMatch && today && canEditActiveTeam && <Action href="/webapp/tracker/matchrecorder" primary>Enregistrer le match</Action>}
-        <Action href={eventHref(next.id)} primary={!(isMatch && today && canEditActiveTeam)}>{isMatch ? 'Voir le match' : 'Voir la séance'}</Action>
+        {!isMatch && canEditActiveTeam && (
+          <Action href={`/webapp/library/sessions/${next.sessionId ?? 'new'}?entrainement=${next.id}`} primary>{next.sessionId ? 'Ouvrir la séance' : 'Préparer la séance'}</Action>
+        )}
+        <Action href={eventHref(next.id)} primary={canEditActiveTeam ? isMatch && !today : true}>{isMatch ? 'Voir le match' : canEditActiveTeam ? 'Présences' : 'Voir la séance'}</Action>
       </div>
       {nextMatch && nextMatch !== next && (
         <p className="mt-3 text-sm" style={{ color: c.text.secondary }}>

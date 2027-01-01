@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { FileDown } from 'lucide-react';
+import { useTheme } from '../../../contexts/ThemeContext';
 import type { ModeleFiche } from '@/lib/sessionSheet/sessionSheetHtml';
 
 const MODELES: { value: ModeleFiche; label: string; detail: string }[] = [
@@ -11,6 +12,7 @@ const MODELES: { value: ModeleFiche; label: string; detail: string }[] = [
 
 /** « Exporter en PDF » : choix du modèle, puis téléchargement. */
 export function ExportPdfMenu({ onExport, exporting, disabled }: { onExport: (modele: ModeleFiche) => void; exporting: boolean; disabled: boolean }) {
+  const c = useTheme().theme.colors;
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -34,12 +36,13 @@ export function ExportPdfMenu({ onExport, exporting, disabled }: { onExport: (mo
         disabled={disabled || exporting}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="fm-btn fm-btn-secondary"
+        className="inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-[13px] font-semibold hover:opacity-75 disabled:cursor-not-allowed disabled:opacity-50"
+        style={{ background: c.bg.surface, borderColor: c.border.strong, color: c.text.primary }}
       >
         <FileDown className="h-4 w-4" /> {exporting ? 'Préparation…' : 'Exporter en PDF'}
       </button>
       {open && (
-        <div role="menu" className="absolute z-10 bottom-full left-0 mb-2 w-72 max-w-[calc(100vw-4.5rem)] bg-white border border-gray-200 rounded-lg shadow-lg overflow-hidden">
+        <div role="menu" className="absolute z-10 bottom-full right-0 mb-2 w-72 max-w-[calc(100vw-4.5rem)] bg-white border border-gray-200 rounded-lg shadow-lg overflow-hidden">
           {MODELES.map((m) => (
             <button
               key={m.value}

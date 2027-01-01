@@ -13,7 +13,7 @@ import {
   Home, Calendar, Users, BarChart3, Video, FileText,
   MessageSquare, Settings, LogOut, Shield,
   Layout, UserCircle, Share2, ChevronDown, Menu, X,
-  ChevronRight, Timer, HeartPulse,
+  ChevronRight, Timer, HeartPulse, ClipboardList,
 } from 'lucide-react';
 
 /**
@@ -127,6 +127,7 @@ function Sidebar({
         group: 'Manager',
         items: [
           { name: 'Calendrier', href: '/webapp/manager/calendar', icon: Calendar },
+          { name: 'Séances', href: '/webapp/library/sessions', icon: ClipboardList },
           { name: 'Effectif', href: '/webapp/manager/squad', icon: Users },
           { name: 'Analyse', href: '/webapp/manager/analyse', icon: BarChart3 },
           { name: 'Performance', href: '/webapp/manager/performance', icon: HeartPulse },
@@ -283,7 +284,7 @@ function Sidebar({
                   <div className="space-y-0.5">
                     {entry.items.map(item => (
                       <SideNavItem key={item.href} item={item}
-                        active={pathname === item.href || pathname.startsWith(item.href + '/')}
+                        active={pathname === item.href || (pathname.startsWith(item.href + '/') && !(item.href === '/webapp/library' && pathname.startsWith('/webapp/library/sessions')))}
                         collapsed={!show}
                         onClick={() => handleNav(item.href)}
                         fm={fm} />
@@ -461,6 +462,7 @@ function getPageMeta(pathname: string): { section: string; page: string } {
     { match: '/webapp/player/profile',         section: 'Joueur',   page: 'Ma fiche' },
     { match: '/webapp/player/questionnaires',  section: 'Joueur',   page: 'Questionnaires' },
     { match: '/webapp/player/shared',          section: 'Joueur',   page: 'Contenu partagé' },
+    { match: '/webapp/library/sessions',       section: 'Manager',  page: 'Séances' },
     { match: '/webapp/library/schematics',     section: 'Librairie',page: 'Schémas tactiques' },
     { match: '/webapp/library',                section: 'Librairie',page: 'Exercices' },
     { match: '/webapp/share/content',          section: 'Share',    page: 'Partage équipe' },

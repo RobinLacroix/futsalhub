@@ -1,4 +1,5 @@
 import { supabase } from '../supabaseClient';
+import { recordableDuration, sessionMinutes } from '../sessionPlan';
 
 export type SessionBlockType =
   | 'Echauffement'      // Bloc 1 — échauffement ludique
@@ -27,6 +28,15 @@ export interface SessionMeta {
   phase?: LearningPhase;
   effectif?: string;
   dureeTotaleMin: number;
+  /** Intensité visée (RPE 1 à 10), reprise par l'entraînement préparé. */
+  rpeMin?: number | null;
+  rpeMax?: number | null;
+  /** Temps de gymnase disponible, en minutes. */
+  creneauMin?: number;
+  /** Mise en avant dans les modèles du menu Séances. */
+  modele?: boolean;
+  /** Trace d'une séance réalisée, modifiée depuis : gardée pour le calendrier, absente de la bibliothèque. */
+  figee?: boolean;
 }
 
 export interface TrainingSessionRecord {
@@ -104,6 +114,12 @@ export const sessionsService = {
     if (error) throw error;
     if (!data) return null;
     return { ...data, blocks: normalizeSessionBlocks(data.blocks) };
+  },
+
+  /** Durée à reporter sur l'entraînement, `null` si elle sort de ce que le calendrier accepte. */
+  async getRecordableDuration(id: string): Promise<number | null> {
+    const session = await this.getSessionById(id);
+    return session ? recordableDuration(sessionMinutes(session.blocks)) : null;
   },
 
   /**

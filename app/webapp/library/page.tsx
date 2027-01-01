@@ -1914,7 +1914,7 @@ export default function LibraryPage() {
             )}
           </button>
           <button
-            onClick={() => window.open('/webapp/library/sessions', '_blank')}
+            onClick={() => router.push('/webapp/library/sessions')}
             style={{ backgroundColor: T.cardBg, color: T.text, border: `1px solid ${T.border}` }}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg hover:opacity-80 transition-opacity shrink-0"
           >

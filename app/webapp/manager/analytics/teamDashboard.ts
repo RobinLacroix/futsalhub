@@ -45,6 +45,17 @@ export interface GoalkeeperRow {
 
 export interface GoalTypeRow { key: GoalType; label: string; scored: number; conceded: number }
 
+const GOAL_TYPE_LABELS: Record<GoalType, string> = { offensive: 'Phase offensive', transition: 'Transition', cpa: 'CPA', superiority: 'Supériorité' };
+
+/** Buts marqués et encaissés par type, sur les matchs retenus. */
+export function countGoalsByType(eventsByMatch: Record<string, MatchEvent[]>, matchIds: Set<string>): GoalTypeRow[] {
+  const events = Object.entries(eventsByMatch).flatMap(([id, list]) => (matchIds.has(id) ? list : []));
+  const count = (key: GoalType, type: string) => events.filter((e) => e.event_type === type && e.goal_type === key).length;
+  return (Object.keys(GOAL_TYPE_LABELS) as GoalType[]).map((key) => ({
+    key, label: GOAL_TYPE_LABELS[key], scored: count(key, 'goal'), conceded: count(key, 'opponent_goal'),
+  }));
+}
+
 export interface TeamDashboard {
   /** Matchs joués, du plus ancien au plus récent. */
   matches: MatchRow[];

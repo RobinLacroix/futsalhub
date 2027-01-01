@@ -6,17 +6,20 @@
 // trainings.session_id) ; la construire/l'éditer se fait dans l'assembleur
 // dédié (/webapp/library/sessions), ouvert dans un nouvel onglet.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, ExternalLink, Trash2 } from 'lucide-react';
+import { trainingsService } from '@/lib/services/trainingsService';
 import { sessionsService, type TrainingSessionRecord } from '@/lib/services/sessionsService';
 
 interface SessionPickerProps {
   clubId: string | undefined;
+  /** Entraînement déjà au calendrier : la séance se prépare directement pour lui. */
+  trainingId?: string;
   value: string | null | undefined;
   onChange: (sessionId: string | null) => void;
 }
 
-export function SessionPicker({ clubId, value, onChange }: SessionPickerProps) {
+export function SessionPicker({ clubId, trainingId, value, onChange }: SessionPickerProps) {
   const [sessions, setSessions] = useState<TrainingSessionRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -26,17 +29,32 @@ export function SessionPicker({ clubId, value, onChange }: SessionPickerProps) {
     setLoading(true);
     try {
       const data = await sessionsService.getSessionsByClub(clubId);
-      setSessions(data);
+      setSessions(data.filter((s) => !s.meta?.figee || s.id === value));
     } catch (err) {
       console.error('SessionPicker: erreur de chargement des séances', err);
     } finally {
       setLoading(false);
     }
-  }, [clubId]);
+  }, [clubId, value]);
 
   useEffect(() => {
     fetchSessions();
   }, [fetchSessions]);
+
+  // La séance se prépare dans un autre onglet : au retour, on reprend celle qui vient d'être
+  // rattachée. Sans ça, enregistrer cette fenêtre la détacherait.
+  const openedEditor = useRef(false);
+  useEffect(() => {
+    if (!trainingId) return;
+    const onFocus = async () => {
+      if (!openedEditor.current) return;
+      const training = await trainingsService.getTrainingById(trainingId).catch(() => null);
+      if (training?.session_id) onChange(training.session_id);
+      await fetchSessions();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [trainingId, onChange, fetchSessions]);
 
   const selected = sessions.find((s) => s.id === value);
 
@@ -94,12 +112,13 @@ export function SessionPicker({ clubId, value, onChange }: SessionPickerProps) {
           <Trash2 className="h-4 w-4" />
         </button>
         <a
-          href={selected ? `/webapp/library/sessions/${selected.id}` : '/webapp/library/sessions/new'}
+          href={`/webapp/library/sessions/${selected?.id ?? 'new'}${trainingId ? `?entrainement=${trainingId}` : ''}`}
+          onClick={() => { openedEditor.current = true; }}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-green-700 bg-green-50 border border-green-300 rounded-md hover:bg-green-100 whitespace-nowrap"
         >
-          {selected ? 'Voir la séance' : 'Créer une séance'}
+          {selected ? 'Voir la séance' : trainingId ? 'Préparer la séance' : 'Créer une séance'}
           <ExternalLink className="h-3 w-3" />
         </a>
       </div>

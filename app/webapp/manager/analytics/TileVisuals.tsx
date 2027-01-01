@@ -63,11 +63,11 @@ export function EfficiencyFunnel({ efficiency: e, matchCount, us, them }: {
         {rate(rates[1], 'Adversaire', them, 'items-end')}
       </span>
       <span className="flex w-full items-start gap-1 text-xs">
-        {column((s) => <span className="font-bold">{short(s.ours / matchCount)}</span>, 'text-left')}
+        {column((s) => <span className="font-bold">{matchCount === 1 ? s.ours : short(s.ours / matchCount)}</span>, 'text-left')}
         {half('us', us)}
         {column((s) => <span style={{ color: c.text.secondary }}>{s.label}</span>, 'px-0.5 text-center')}
         {half('them', them)}
-        {column((s) => <span className="font-bold">{short(s.theirs / matchCount)}</span>, 'text-right')}
+        {column((s) => <span className="font-bold">{matchCount === 1 ? s.theirs : short(s.theirs / matchCount)}</span>, 'text-right')}
       </span>
     </span>
   );

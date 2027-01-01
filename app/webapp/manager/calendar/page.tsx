@@ -50,6 +50,7 @@ import {
   XCircle,
   Bandage
 } from 'lucide-react';
+import { sessionsService } from '@/lib/services/sessionsService';
 import { SessionPicker } from './components/SessionPicker';
 import { ConvocationControls } from './components/ConvocationControls';
 import { ClubTrainingCount } from './components/ClubTrainingCount';
@@ -181,7 +182,7 @@ interface MatchFormData {
   };
 }
 
-type TrainingTheme = 'Offensif' | 'Défensif' | 'Transition' | 'Supériorité';
+type TrainingTheme = 'Offensif' | 'Défensif' | 'Transition' | 'Supériorité' | 'CPA';
 
 interface TrainingFormData {
   date: Date;
@@ -256,7 +257,7 @@ const matchSchema = yup.object().shape({
 const trainingSchema = yup.object().shape({
   date: yup.date().required('La date est requise'),
   location: yup.string().optional(),
-  theme: yup.string().oneOf(['Offensif', 'Défensif', 'Transition', 'Supériorité'] as const, 'Veuillez sélectionner un thème').required('Le thème est requis'),
+  theme: yup.string().oneOf(['Offensif', 'Défensif', 'Transition', 'Supériorité', 'CPA'] as const, 'Veuillez sélectionner un thème').required('Le thème est requis'),
   key_principle: yup.string().optional(),
   players: yup.object().test(
     'at-least-one-player',
@@ -1237,6 +1238,8 @@ export default function CalendarPage() {
 
       // Ajouter les données de la page 2 si disponibles
       trainingData.session_id = data.sessionId || null;
+      const duration = data.sessionId ? await sessionsService.getRecordableDuration(data.sessionId) : null;
+      if (duration) trainingData.session_duration = duration;
       trainingData.target_rpe_min = data.targetRpeMin ?? null;
       trainingData.target_rpe_max = data.targetRpeMax ?? null;
 
@@ -1501,6 +1504,8 @@ export default function CalendarPage() {
 
         // Ajouter les données de la page 2 si disponibles
         if (data.sessionId) trainingData.session_id = data.sessionId;
+        const duration = data.sessionId ? await sessionsService.getRecordableDuration(data.sessionId) : null;
+        if (duration) trainingData.session_duration = duration;
         if (data.targetRpeMin != null) trainingData.target_rpe_min = data.targetRpeMin;
         if (data.targetRpeMax != null) trainingData.target_rpe_max = data.targetRpeMax;
 
@@ -2749,6 +2754,7 @@ export default function CalendarPage() {
                           <option value="Défensif">Défensif</option>
                           <option value="Transition">Transition</option>
                           <option value="Supériorité">Supériorité</option>
+                          <option value="CPA">CPA</option>
                         </select>
                         {trainingErrors.theme && (
                           <p className="mt-0.5 text-xs text-red-600">{trainingErrors.theme.message}</p>
@@ -3150,7 +3156,7 @@ export default function CalendarPage() {
                       name="sessionId"
                       control={trainingControl}
                       render={({ field: { value, onChange } }) => (
-                        <SessionPicker clubId={activeTeam?.club_id} value={value} onChange={onChange} />
+                        <SessionPicker clubId={activeTeam?.club_id} trainingId={editingEvent?.type === 'training' ? editingEvent.id : undefined} value={value} onChange={onChange} />
                       )}
                     />
                   </>

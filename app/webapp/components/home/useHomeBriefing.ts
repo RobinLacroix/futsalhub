@@ -29,6 +29,8 @@ export interface HomeEvent {
   convokedIds: string[];
   /** Séance : joueurs qui se sont déclarés absents ou blessés. */
   declaredOut: number;
+  /** Séance préparée pour cet entraînement. */
+  sessionId?: string | null;
   match?: HomeMatch;
 }
 
@@ -107,7 +109,7 @@ export function useHomeBriefing(team: Team): HomeBriefing {
           ...trainings.map((t): HomeEvent => ({
             kind: 'training', id: t.id, date: new Date(t.date), title: t.theme ? `Entraînement ${t.theme === 'CPA' ? t.theme : t.theme.toLowerCase()}` : 'Entraînement',
             competition: null, location: t.location || null,
-            convokedIds: Object.keys(t.attendance ?? {}),
+            convokedIds: Object.keys(t.attendance ?? {}), sessionId: t.session_id ?? null,
             declaredOut: Object.values(t.attendance ?? {}).filter((s) => s === 'absent' || s === 'injured').length,
           })),
         ].sort((a, b) => a.date.getTime() - b.date.getTime());

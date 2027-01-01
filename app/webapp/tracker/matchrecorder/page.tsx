@@ -18,7 +18,6 @@ import {
   ArrowRight,
   ArrowLeft,
   Calendar,
-  Trophy,
   Clock,
   X,
   Save,
@@ -38,7 +37,8 @@ import type { Player, Match, MatchData, LocalMatchEvent, LocalMatchSnapshot } fr
 import type { GoalType, RatingWeights } from '@/types';
 import { DEFAULT_RATING_WEIGHTS } from '@/types';
 import { DEFAULT_SEQUENCE_TIME_LIMIT } from './constants';
-import { formatClock, formatDate } from './utils';
+import { formatClock } from './utils';
+import { MatchPicker } from './components/MatchPicker';
 import LiveSummary from './components/LiveSummary';
 import GoalTypeModal from './components/GoalTypeModal';
 import { useMatchTimer } from './hooks/useMatchTimer';
@@ -1936,101 +1936,7 @@ Les statistiques des joueurs ont été sauvegardées dans la base de données.
   }
 
   // Étape 1: Sélection du match
-  if (currentStep === 'match') {
-    // Un match du jour est mis en avant : le coach ouvre cet écran au coup
-    // d'envoi. Miroir de mobile/components/recorder/MatchPicker.tsx — le
-    // recorder ne crée plus de match lui-même (voir plus bas), il ne fait que
-    // choisir parmi ceux déjà créés dans le calendrier.
-    const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-    const now = dayKey(new Date());
-    const sortedMatches = [...matches].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-    const todayMatches = sortedMatches.filter(m => m.date && dayKey(new Date(m.date)) === now);
-    const otherMatches = sortedMatches.filter(m => !m.date || dayKey(new Date(m.date)) !== now);
-
-    const renderMatchCard = (match: Match, highlight: boolean) => {
-      const alreadyRecorded = (match.score_team ?? 0) > 0 || (match.score_opponent ?? 0) > 0;
-      return (
-        <div
-          key={match.id}
-          onClick={() => selectMatch(match)}
-          className={`bg-white rounded-xl shadow-lg cursor-pointer hover:shadow-xl transition-all duration-200 overflow-hidden ${highlight ? 'ring-2 ring-blue-500' : ''}`}
-        >
-          <div className="h-32 bg-gray-100 flex items-center justify-center">
-            <div className="text-gray-600 text-sm">Logo adversaire</div>
-          </div>
-          <div className="p-6 bg-blue-50">
-            <div className="flex items-center justify-between mb-2 gap-2">
-              <h3 className="font-bold text-lg text-gray-900">
-                {match.title || match.opponent_team || 'Match sans titre'}
-              </h3>
-              {alreadyRecorded && (
-                <span className="shrink-0 text-xs font-semibold px-2 py-1 rounded-full bg-amber-100 text-amber-800">
-                  Déjà saisi
-                </span>
-              )}
-            </div>
-            <div className="text-sm text-gray-600 mb-2">
-              {[match.competition, match.date ? formatDate(match.date) : null].filter(Boolean).join(' · ')}
-            </div>
-            {alreadyRecorded && (
-              <div className="text-lg font-bold text-blue-600">
-                {match.score_team} - {match.score_opponent}
-              </div>
-            )}
-          </div>
-        </div>
-      );
-    };
-
-    return (
-      <div className="min-h-screen bg-gray-50 p-6">
-        <div className="w-full">
-          {/* Header */}
-          <div className="flex items-center justify-between mb-8">
-            <h1 className="text-3xl font-bold text-gray-900">Choix du match</h1>
-            <a
-              href="/webapp/manager/calendar"
-              className="flex items-center gap-2 px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-            >
-              <Trophy className="h-5 w-5" />
-              Créer un match dans le calendrier
-            </a>
-          </div>
-
-          {matches.length === 0 ? (
-            <div className="text-center py-12">
-              <Trophy className="h-16 w-16 text-gray-600 mx-auto mb-6" />
-              <p className="text-xl text-gray-600">Aucun match</p>
-              <p className="text-lg text-gray-500 mt-3">
-                Créez d&apos;abord un match dans le calendrier pour pouvoir le suivre en direct.
-              </p>
-            </div>
-          ) : (
-            <>
-              {todayMatches.length > 0 && (
-                <>
-                  <h2 className="text-sm font-bold text-blue-600 uppercase tracking-wide mb-3">Aujourd&apos;hui</h2>
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
-                    {todayMatches.map(m => renderMatchCard(m, true))}
-                  </div>
-                </>
-              )}
-              {otherMatches.length > 0 && (
-                <>
-                  {todayMatches.length > 0 && (
-                    <h2 className="text-sm font-bold text-gray-600 uppercase tracking-wide mb-3">Autres matchs</h2>
-                  )}
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {otherMatches.map(m => renderMatchCard(m, false))}
-                  </div>
-                </>
-              )}
-            </>
-          )}
-        </div>
-      </div>
-    );
-  }
+  if (currentStep === 'match') return <MatchPicker matches={matches} onSelect={selectMatch} />;
 
   // Étape 2: Informations du match (Modal)
   if (currentStep === 'matchInfo') {
